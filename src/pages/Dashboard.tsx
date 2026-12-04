@@ -1,25 +1,43 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, Boxes, LockKeyhole, Clock, FileSpreadsheet } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Banknote, Boxes, Clock, AlertTriangle, FileSpreadsheet } from 'lucide-react'
 import type { InventoryItem } from '@/types/inventory'
-import { computeKpis } from '@/lib/metrics'
+import { byExpiry, byLife, bySite, byStatus, computeKpis } from '@/lib/metrics'
 import { fmtCurrency, fmtNumber } from '@/lib/format'
-import { loadInitial } from '@/lib/excelLoader'
-import { useLiveItems, seedHistory } from '@/hooks/useLiveItems'
-import { KpiCard } from '@/components/KpiCard'
-import { ValueBySiteChart } from '@/components/ValueBySiteChart'
-import { LiveTrendChart } from '@/components/LiveTrendChart'
-import { StockSplitChart } from '@/components/StockSplitChart'
-import { ExpiryChart } from '@/components/ExpiryChart'
-import { TopItemsTable } from '@/components/TopItemsTable'
-import { FileUpload } from '@/components/FileUpload'
 
-const HISTORY_POINTS = 45
-const HISTORY_SPACING_MS = 4500
+const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
+import { loadInitial } from '@/lib/excelLoader'
+import { applyFilters, type FilterKey, type Filters } from '@/lib/filters'
+import { exportLines } from '@/lib/exportExcel'
+import { useLiveItems, type Movement } from '@/hooks/useLiveItems'
+import { useChartColors } from '@/hooks/useTheme'
+import { KpiCard } from '@/components/KpiCard'
+import { DonutCard } from '@/components/DonutCard'
+import { ExpiryTimeline } from '@/components/ExpiryTimeline'
+import { BatchWatchlist } from '@/components/BatchWatchlist'
+import { StockSplitChart } from '@/components/StockSplitChart'
+import { DetailTable } from '@/components/DetailTable'
+import { FilterBar } from '@/components/FilterBar'
+import { ActivityLine } from '@/components/ActivityLine'
+
+const matchesSearch = (i: InventoryItem, q: string) =>
+    !q || [i.partNo, i.partDescription, i.lotBatchNo, i.locationNo, i.site].some((v) => v.toLowerCase().includes(q))
+
+function SectionTitle({ children, hint }: { children: string; hint?: string }) {
+    return (
+        <div className="mb-3 mt-8 flex items-baseline gap-3">
+            <h2 className="text-base font-semibold text-ink">{children}</h2>
+            {hint && <span className="text-xs text-ink-soft">{hint}</span>}
+        </div>
+    )
+}
 
 export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d: Date) => void }) {
+    const c = useChartColors()
     const [items, setItems] = useState<InventoryItem[]>([])
     const [source, setSource] = useState('')
     const [loading, setLoading] = useState(true)
+    const [filters, setFilters] = useState<Filters>({})
+    const [search, setSearch] = useState('')
 
     useEffect(() => {
         loadInitial()
@@ -27,25 +45,28 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
             .finally(() => setLoading(false))
     }, [])
 
-    const { liveItems, tick, lastUpdate } = useLiveItems(items, live)
+    const { liveItems, lastMove, lastUpdate } = useLiveItems(items, live)
     useEffect(() => onTick(lastUpdate), [lastUpdate, onTick])
 
-    const openKpis = useMemo(() => computeKpis(items), [items])   // real figures from the file
-    const kpis = useMemo(() => computeKpis(liveItems), [liveItems])
+    const toggle = (k: FilterKey) => (v: string) =>
+        setFilters((f) => ({ ...f, [k]: f[k] === v ? undefined : v }))
+    const removeFilter = (k: FilterKey) => setFilters((f) => ({ ...f, [k]: undefined }))
+    const filtered = Object.values(filters).some(Boolean)
 
-    // Streaming history for the trend chart
-    const [history, setHistory] = useState<{ t: number; value: number }[]>([])
-    const seededFor = useRef<InventoryItem[] | null>(null)
-    useEffect(() => {
-        if (!items.length) return
-        if (seededFor.current !== items) {
-            seededFor.current = items
-            setHistory(seedHistory(openKpis.totalValue, HISTORY_POINTS, HISTORY_SPACING_MS))
-            return
-        }
-        setHistory((h) => [...h, { t: Date.now(), value: kpis.totalValue }].slice(-HISTORY_POINTS))
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tick, items])
+    // Each chart ignores its own filter so it keeps showing every slice (selected one highlighted)
+    const view = (skip?: FilterKey) => applyFilters(liveItems, filters, skip)
+    const all = useMemo(() => applyFilters(liveItems, filters), [liveItems, filters])
+    const kpis = useMemo(() => computeKpis(all), [all])
+    const sites = useMemo(() => [...new Set(items.map((i) => i.site))].sort(), [items])
+
+    const openBatch = (lot: string) => {
+        setSearch(lot)
+        document.getElementById('detail-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    const doExport = () => {
+        const q = search.trim().toLowerCase()
+        exportLines(applyFilters(items, filters).filter((i) => matchesSearch(i, q)))
+    }
 
     if (loading) {
         return (
@@ -56,53 +77,71 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
         )
     }
 
-    const reservedPct = (kpis.totalReserved / Math.max(kpis.totalOnHand, 1)) * 100
-
     return (
-        <div className="mx-auto max-w-7xl px-6 py-8">
-            <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-semibold text-ink">Inventory Overview</h1>
-                    <p className="text-sm text-ink-soft">
-                        {fmtNumber(items.length)} stock lines across {new Set(items.map((i) => i.site)).size} sites
-                    </p>
-                </div>
-                <div className="flex items-center gap-3">
+        <div className="mx-auto max-w-7xl px-6 pb-12 pt-8">
+            <header className="mb-5 space-y-3">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h1 className="text-2xl font-semibold text-ink">Inventory Overview</h1>
+                        <p className="text-sm text-ink-soft">
+                            {fmtNumber(items.length)} stock lines · {fmtNumber(computeKpis(items).batches)} batches · {sites.length} sites
+                        </p>
+                    </div>
                     <span className="flex items-center gap-1.5 text-xs text-ink-soft">
                         <FileSpreadsheet size={14} /> {source}
                     </span>
-                    <FileUpload onLoad={(it, name) => { setItems(it); setSource(name) }} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-2.5">
+                    <FilterBar filters={filters} search={search} onRemove={removeFilter}
+                        onClearSearch={() => setSearch('')} onClearAll={() => { setFilters({}); setSearch('') }} />
+                    {live && <ActivityLine move={lastMove as Movement | null} />}
                 </div>
             </header>
 
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <KpiCard label="Total Inventory Value" value={kpis.totalValue} open={openKpis.totalValue}
-                    format={fmtCurrency} sub="LKR · all sites" icon={<Banknote size={16} />} />
-                <KpiCard label="On-Hand Units" value={kpis.totalOnHand} open={openKpis.totalOnHand}
-                    format={(n) => fmtNumber(Math.round(n))}
-                    sub={<>{fmtNumber(kpis.totalOnHand - kpis.totalReserved)} available</>}
+                <KpiCard label="Total Inventory Value" value={kpis.totalValue} format={kpiMoney}
+                    sub={`LKR · ${fmtNumber(kpis.lines)} lines`} icon={<Banknote size={16} />} />
+                <KpiCard label="On-Hand Units" value={kpis.totalOnHand} format={(n) => fmtNumber(Math.round(n))}
+                    sub={<>{fmtNumber(kpis.totalOnHand - kpis.totalReserved)} available · {fmtNumber(kpis.totalReserved)} reserved</>}
                     icon={<Boxes size={16} />} />
-                <KpiCard label="Reserved Units" value={kpis.totalReserved} open={openKpis.totalReserved}
-                    format={(n) => fmtNumber(Math.round(n))}
-                    sub={`${reservedPct.toFixed(1)}% of on-hand`} icon={<LockKeyhole size={16} />} />
-                <KpiCard label="Value Expiring ≤ 90 days" value={kpis.expiring90Value} open={openKpis.expiring90Value}
-                    format={fmtCurrency} sub={`${fmtNumber(kpis.expiring90Count)} lines at risk (incl. expired)`}
-                    icon={<Clock size={16} />} tone="warn" />
+                <KpiCard label="Expiring within 90 days" value={kpis.expiring90Value} format={kpiMoney}
+                    sub={`${fmtNumber(kpis.expiring90Count)} lines · click to view`} icon={<Clock size={16} />} tone="warn"
+                    onClick={() => toggle('expiry')('le90')} active={filters.expiry === 'le90'} />
+                <KpiCard label="Expired Stock" value={kpis.expiredValue} format={kpiMoney}
+                    sub={`${fmtNumber(kpis.expiredCount)} lines · click to view`} icon={<AlertTriangle size={16} />} tone="danger"
+                    onClick={() => toggle('expiry')('expired')} active={filters.expiry === 'expired'} />
             </section>
 
-            <section className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
-                <div className="lg:col-span-3"><LiveTrendChart history={history} /></div>
-                <div className="lg:col-span-2"><ValueBySiteChart items={liveItems} /></div>
+            <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Shelf Life</SectionTitle>
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <DonutCard title="Stock by Time to Expiry" subtitle="Share of inventory value · click a slice to drill down"
+                    slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
+                    selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
+                <DonutCard title="Remaining Shelf Life" subtitle="% of shelf life left (receipt → expiry) · by value"
+                    slices={byLife(view('life'))} colorOf={(k) => c.life[k]}
+                    selected={filters.life} onSelect={toggle('life')} />
             </section>
-
-            <section className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <StockSplitChart items={liveItems} />
-                <ExpiryChart items={liveItems} />
-            </section>
-
             <section className="mt-4">
-                <TopItemsTable items={liveItems} />
+                <ExpiryTimeline items={view('month')} selected={filters.month} onSelect={toggle('month')} />
             </section>
+            <section className="mt-4">
+                <BatchWatchlist items={all} onOpenBatch={openBatch} />
+            </section>
+
+            <SectionTitle hint="Click to filter everything on the page">Stock by Site &amp; Status</SectionTitle>
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <DonutCard title="Value by Site" subtitle="Share of inventory value" slices={bySite(view('site'))}
+                    colorOf={(k) => c.categorical[sites.indexOf(k) % c.categorical.length]}
+                    selected={filters.site} onSelect={toggle('site')} />
+                <DonutCard title="Stock Status" subtitle="Restricted, frozen & slow-moving stock" slices={byStatus(view('status'))}
+                    colorOf={(k) => c.status[k]} selected={filters.status} onSelect={toggle('status')} />
+                <div className="lg:col-span-2">
+                    <StockSplitChart items={view('site')} selected={filters.site} onSelect={toggle('site')} />
+                </div>
+            </section>
+
+            <SectionTitle hint="Every line behind the charts above">Stock Line Details</SectionTitle>
+            <DetailTable items={all} search={search} onSearch={setSearch} onExport={doExport} filtered={filtered} />
         </div>
     )
 }

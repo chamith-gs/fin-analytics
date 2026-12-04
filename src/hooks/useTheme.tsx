@@ -33,15 +33,26 @@ export const useTheme = () => useContext(Ctx)
 /** Hex colours for charts (Recharts needs real colours, not CSS classes). */
 export function useChartColors() {
     const { theme } = useTheme()
-    return theme === 'dark'
-        ? {
-            accent: '#2DD4BF', accentFill: '#2DD4BF', second: '#E76624',
-            grid: '#2A313D', axis: '#94A0B2', ink: '#ECF0F5', surface: '#151920', line: '#2A313D',
-            status: { critical: '#EB6263', serious: '#F18A59', warning: '#FBB315', good: '#53C556', neutral: '#64748B' },
-        }
-        : {
-            accent: '#0D9488', accentFill: '#0D9488', second: '#F47230',
-            grid: '#E7EBF0', axis: '#64748B', ink: '#0F172A', surface: '#FFFFFF', line: '#E2E8F0',
-            status: { critical: '#DC3C3D', serious: '#F18A59', warning: '#F2A600', good: '#0AAC23', neutral: '#94A3B8' },
-        }
+    const dark = theme === 'dark'
+    const base = dark
+        ? { accent: '#2DD4BF', second: '#E76624', grid: '#2A313D', axis: '#94A0B2', ink: '#ECF0F5', surface: '#151920', line: '#2A313D' }
+        : { accent: '#0D9488', second: '#F47230', grid: '#E7EBF0', axis: '#64748B', ink: '#0F172A', surface: '#FFFFFF', line: '#E2E8F0' }
+    // urgency ramp: red → orange → amber → greens → neutral
+    const urgency = dark
+        ? { expired: '#EB6263', '0-30': '#F18A59', '31-90': '#FBB315', '91-180': '#A3D977', '181-365': '#53C556', '>365': '#1E9E5A', none: '#64748B' }
+        : { expired: '#DC3C3D', '0-30': '#F18A59', '31-90': '#F2A600', '91-180': '#8CC63F', '181-365': '#2EA84A', '>365': '#0F7A3E', none: '#A3AEBD' }
+    return {
+        ...base,
+        categorical: dark
+            ? ['#338CED', '#E76624', '#00A888', '#D28E05', '#E24D8B', '#0AAC23', '#9887EF', '#EB6263']
+            : ['#257DE0', '#F47230', '#00B894', '#F2A600', '#EE7FAC', '#008A17', '#6A4CE2', '#EC4647'],
+        expiry: urgency as Record<string, string>,
+        life: {
+            expired: urgency.expired, '<25': urgency['0-30'], '25-50': urgency['31-90'],
+            '50-75': urgency['181-365'], '>75': urgency['>365'], unknown: urgency.none,
+        } as Record<string, string>,
+        status: (dark
+            ? { Active: '#2DD4BF', 'Slow moving': '#94A0B2', Restricted: '#E76624', Frozen: '#338CED' }
+            : { Active: '#0D9488', 'Slow moving': '#94A3B8', Restricted: '#F47230', Frozen: '#257DE0' }) as Record<string, string>,
+    }
 }

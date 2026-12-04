@@ -92,11 +92,6 @@ export function parseInventoryBuffer(buf: ArrayBuffer): InventoryItem[] {
     return rows.map(mapRow).filter((r) => r.partNo || r.partDescription)
 }
 
-/** Read an .xlsx/.xls File → InventoryItem[] */
-export async function parseInventoryFile(file: File): Promise<InventoryItem[]> {
-    return parseInventoryBuffer(await file.arrayBuffer())
-}
-
 /**
  * Any .xlsx / .xls / .csv placed in the project root folder is picked up at
  * dev/build time. If there are several, the first one alphabetically wins.

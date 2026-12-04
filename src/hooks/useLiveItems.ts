@@ -2,103 +2,97 @@ import { useEffect, useRef, useState } from 'react'
 import type { InventoryItem } from '@/types/inventory'
 
 /**
- * Demo "live feed" simulation.
+ * Demo "live feed" — realistic warehouse movements.
  *
- * Never touches the source data: it keeps a small, mean-reverting drift per item
- * and returns a *copy* of the items with quantities/values nudged by that drift.
- * All KPIs and charts are derived from the returned copy, so every number on
- * screen stays consistent with every other number.
+ * Every 15–25 s ONE stock line gets a goods receipt or issue, sized to that
+ * line's scale (a 2,000-unit line moves by 100s, a 250-unit line by 10s,
+ * single items never move). Lines are pulled back towards their real quantity,
+ * so the dashboard never strays far from the file. The source data is never
+ * modified — movements are applied to an in-memory copy.
  */
 
-const TICK_MIN_MS = 3500   // slow, calm updates
-const TICK_MAX_MS = 5500
-const MAX_DRIFT = 0.012    // an item never strays more than ±1.2 % from its real value
-const STEP = 0.0035        // typical per-tick move
-const ACTIVE_SHARE = 0.4   // ~40 % of items move on any given tick
-const VALUE_DRIFT = 0.004  // small valuation wobble (±0.4 %) so small-qty lines still breathe
+const TICK_MIN_MS = 15_000
+const TICK_MAX_MS = 25_000
+const MIN_QTY_TO_MOVE = 20     // lines smaller than this never move
+const MAX_STEP_SHARE = 0.08    // a single movement is at most ~8 % of the line
+const BAND = 0.12              // a line stays within ±12 % of its real quantity
 
-function randn() {
-    // Box–Muller
-    const u = 1 - Math.random()
-    const v = Math.random()
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
+export interface Movement {
+    kind: 'Received' | 'Issued'
+    qty: number
+    item: InventoryItem
+    at: Date
 }
 
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
-
-function nextDrift(d: number) {
-    if (Math.random() > ACTIVE_SHARE) return d
-    // pull back towards 0 so values hover around the real figure instead of wandering off
-    return clamp(d * 0.85 + randn() * STEP, -MAX_DRIFT, MAX_DRIFT)
+/** 10, 100, 1000 … pack size that fits the line */
+function packSize(qty: number) {
+    return Math.max(1, Math.pow(10, Math.floor(Math.log10(qty)) - 1))
 }
 
-function applyDrift(items: InventoryItem[], qty: Float64Array, res: Float64Array, val: Float64Array): InventoryItem[] {
-    return items.map((it, i) => {
-        if (it.onHandQty <= 0) return it
-        const onHand = Math.max(0, Math.round(it.onHandQty * (1 + qty[i])))
-        const reserved = clamp(Math.round(it.reservedQty * (1 + res[i])), 0, onHand)
-        const ratio = onHand / it.onHandQty
-        return {
-            ...it,
-            onHandQty: onHand,
-            reservedQty: reserved,
-            availableQty: Math.max(0, onHand - reserved),
-            totalInventoryValue: it.totalInventoryValue * ratio * (1 + val[i]),
-        }
-    })
+function pickLine(items: InventoryItem[]): number {
+    const candidates = items.map((it, i) => ({ i, w: it.onHandQty >= MIN_QTY_TO_MOVE ? Math.sqrt(it.onHandQty) : 0 }))
+    const total = candidates.reduce((s, c) => s + c.w, 0)
+    if (!total) return -1
+    let r = Math.random() * total
+    for (const c of candidates) { r -= c.w; if (r <= 0) return c.i }
+    return candidates[candidates.length - 1].i
 }
 
 export function useLiveItems(items: InventoryItem[], enabled: boolean) {
-    const qty = useRef(new Float64Array(0))
-    const res = useRef(new Float64Array(0))
-    const val = useRef(new Float64Array(0))
+    const qtyRef = useRef<number[]>([])
     const [live, setLive] = useState(items)
-    const [tick, setTick] = useState(0)
+    const [lastMove, setLastMove] = useState<Movement | null>(null)
     const [lastUpdate, setLastUpdate] = useState(() => new Date())
 
-    // New source data → reset drift
     useEffect(() => {
-        qty.current = new Float64Array(items.length)
-        res.current = new Float64Array(items.length)
-        val.current = new Float64Array(items.length)
+        qtyRef.current = items.map((i) => i.onHandQty)
         setLive(items)
-        setLastUpdate(new Date())
+        setLastMove(null)
     }, [items])
 
     useEffect(() => {
         if (!enabled) {
+            qtyRef.current = items.map((i) => i.onHandQty)
             setLive(items)
             return
         }
         let timer: number
-        const schedule = () => {
+        const schedule = (delay: number) => {
             timer = window.setTimeout(() => {
-                for (let i = 0; i < qty.current.length; i++) {
-                    qty.current[i] = nextDrift(qty.current[i])
-                    res.current[i] = nextDrift(res.current[i])
-                    val.current[i] = clamp(nextDrift(val.current[i]), -VALUE_DRIFT, VALUE_DRIFT)
+                const i = pickLine(items)
+                if (i >= 0) {
+                    const base = items[i]
+                    const cur = qtyRef.current[i]
+                    const pack = packSize(base.onHandQty)
+                    const maxPacks = Math.max(1, Math.floor((base.onHandQty * MAX_STEP_SHARE) / pack))
+                    const qty = pack * (1 + Math.floor(Math.random() * maxPacks))
+                    const ratio = cur / base.onHandQty
+                    // lean back towards the real figure
+                    const issue = ratio > 1 + BAND / 2 ? true : ratio < 1 - BAND / 2 ? false : Math.random() < 0.55
+                    const next = Math.round(Math.min(base.onHandQty * (1 + BAND),
+                        Math.max(base.onHandQty * (1 - BAND), cur + (issue ? -qty : qty))))
+                    const moved = Math.abs(next - cur)
+                    if (moved > 0) {
+                        qtyRef.current[i] = next
+                        const nextItems = items.map((it, j) => {
+                            const q = qtyRef.current[j]
+                            if (q === it.onHandQty) return it
+                            const reserved = Math.min(it.reservedQty, q)
+                            return { ...it, onHandQty: q, reservedQty: reserved, availableQty: Math.max(0, q - reserved),
+                                totalInventoryValue: it.totalInventoryValue * (q / it.onHandQty) }
+                        })
+                        setLive(nextItems)
+                        const now = new Date()
+                        setLastMove({ kind: next < cur ? 'Issued' : 'Received', qty: moved, item: base, at: now })
+                        setLastUpdate(now)
+                    }
                 }
-                setLive(applyDrift(items, qty.current, res.current, val.current))
-                setTick((t) => t + 1)
-                setLastUpdate(new Date())
-                schedule()
-            }, TICK_MIN_MS + Math.random() * (TICK_MAX_MS - TICK_MIN_MS))
+                schedule(TICK_MIN_MS + Math.random() * (TICK_MAX_MS - TICK_MIN_MS))
+            }, delay)
         }
-        schedule()
+        schedule(6000 + Math.random() * 4000) // first movement shortly after opening
         return () => window.clearTimeout(timer)
     }, [items, enabled])
 
-    return { liveItems: live, tick, lastUpdate }
-}
-
-/** Back-filled history so the trend chart looks populated the moment it opens. */
-export function seedHistory(current: number, points: number, spacingMs: number) {
-    const out: { t: number; value: number }[] = []
-    let v = current
-    const now = Date.now()
-    for (let i = 0; i < points; i++) {
-        out.unshift({ t: now - i * spacingMs, value: v })
-        v = v * (1 + randn() * 0.0006) + (current - v) * 0.15
-    }
-    return out
+    return { liveItems: live, lastMove, lastUpdate }
 }

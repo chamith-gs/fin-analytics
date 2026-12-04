@@ -51,5 +51,6 @@ coverage/
 
 # Temporary / user data (Excel uploads etc. — if you later add local data)
 uploads/
-
+*.xlsx
+*.xls
 !src/data/*.xlsx

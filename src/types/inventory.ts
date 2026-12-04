@@ -1,4 +1,6 @@
-export type ExpiryBucket = 'expired' | '0-30' | '31-90' | '91-180' | '>180' | 'none'
+export type ExpiryBucket = 'expired' | '0-30' | '31-90' | '91-180' | '181-365' | '>365' | 'none'
+export type LifeBucket = 'expired' | '<25' | '25-50' | '50-75' | '>75' | 'unknown'
+export type StockStatus = 'Active' | 'Restricted' | 'Frozen' | 'Slow moving'
 
 export interface InventoryItem {
     // Raw columns (typed / normalized)
@@ -41,4 +43,8 @@ export interface InventoryItem {
     daysSinceActivity: number | null
     isDead: boolean         // no activity in > 180 days
     isExpired: boolean
+    shelfLifePct: number | null   // remaining life, receipt → expiry (0–1)
+    lifeBucket: LifeBucket
+    stockStatus: StockStatus
+    expiryMonth: string | null    // 'YYYY-MM'
 }

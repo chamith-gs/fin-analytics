@@ -6,7 +6,7 @@ import { ThemeProvider, useTheme } from '@/hooks/useTheme'
 function useSecondsSince(d: Date) {
     const [now, setNow] = useState(Date.now())
     useEffect(() => {
-        const id = window.setInterval(() => setNow(Date.now()), 1000)
+        const id = window.setInterval(() => setNow(Date.now()), 5000)
         return () => window.clearInterval(id)
     }, [])
     return Math.max(0, Math.round((now - d.getTime()) / 1000))
@@ -21,7 +21,7 @@ function LiveBadge({ live, lastUpdate }: { live: boolean; lastUpdate: Date }) {
                 <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? 'bg-up' : 'bg-ink-soft'}`} />
             </span>
             <span className={`font-semibold ${live ? 'text-up' : 'text-ink-soft'}`}>{live ? 'LIVE' : 'PAUSED'}</span>
-            <span className="tabular hidden text-ink-soft sm:inline">· updated {secs}s ago</span>
+            <span className="tabular hidden text-ink-soft sm:inline">· updated {secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m`} ago</span>
         </div>
     )
 }
@@ -46,7 +46,7 @@ function Shell() {
                     <div className="flex items-center gap-2">
                         <LiveBadge live={live} lastUpdate={lastUpdate} />
                         <button className={iconBtn} onClick={() => setLive((l) => !l)}
-                            title={live ? 'Pause live feed (shows exact file figures)' : 'Resume live feed'}
+                            title={live ? 'Pause live feed (shows exact figures from the file)' : 'Resume live feed'}
                             aria-label={live ? 'Pause live feed' : 'Resume live feed'}>
                             {live ? <Pause size={15} /> : <Play size={15} />}
                         </button>
