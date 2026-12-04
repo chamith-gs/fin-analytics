@@ -61,3 +61,32 @@ export function valueBySite(items: InventoryItem[]) {
     return Array.from(map, ([site, value]) => ({ site, value }))
         .sort((a, b) => b.value - a.value)
 }
+export function stockBySite(items: InventoryItem[]) {
+    const map = new Map<string, { site: string; available: number; reserved: number }>()
+    for (const it of items) {
+        const row = map.get(it.site) ?? { site: it.site, available: 0, reserved: 0 }
+        row.available += Math.max(0, it.onHandQty - it.reservedQty)
+        row.reserved += it.reservedQty
+        map.set(it.site, row)
+    }
+    return Array.from(map.values()).sort((a, b) => b.available + b.reserved - (a.available + a.reserved))
+}
+
+const BUCKETS: { bucket: ExpiryBucket; label: string }[] = [
+    { bucket: 'expired', label: 'Expired' },
+    { bucket: '0-30', label: '0–30 d' },
+    { bucket: '31-90', label: '31–90 d' },
+    { bucket: '91-180', label: '91–180 d' },
+    { bucket: '>180', label: '> 180 d' },
+    { bucket: 'none', label: 'No expiry' },
+]
+
+export function expiryProfile(items: InventoryItem[]) {
+    const acc = new Map(BUCKETS.map((b) => [b.bucket, { ...b, count: 0, value: 0 }]))
+    for (const it of items) {
+        const row = acc.get(it.expiryBucket)!
+        row.count += 1
+        row.value += it.totalInventoryValue
+    }
+    return Array.from(acc.values())
+}

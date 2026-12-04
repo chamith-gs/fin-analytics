@@ -1,18 +1,72 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Moon, Sun, Pause, Play } from 'lucide-react'
 import Dashboard from '@/pages/Dashboard'
+import { ThemeProvider, useTheme } from '@/hooks/useTheme'
+
+function useSecondsSince(d: Date) {
+    const [now, setNow] = useState(Date.now())
+    useEffect(() => {
+        const id = window.setInterval(() => setNow(Date.now()), 1000)
+        return () => window.clearInterval(id)
+    }, [])
+    return Math.max(0, Math.round((now - d.getTime()) / 1000))
+}
+
+function LiveBadge({ live, lastUpdate }: { live: boolean; lastUpdate: Date }) {
+    const secs = useSecondsSince(lastUpdate)
+    return (
+        <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs">
+            <span className="relative flex h-2 w-2">
+                {live && <span className="absolute inline-flex h-full w-full animate-ping2 rounded-full bg-up" />}
+                <span className={`relative inline-flex h-2 w-2 rounded-full ${live ? 'bg-up' : 'bg-ink-soft'}`} />
+            </span>
+            <span className={`font-semibold ${live ? 'text-up' : 'text-ink-soft'}`}>{live ? 'LIVE' : 'PAUSED'}</span>
+            <span className="tabular hidden text-ink-soft sm:inline">· updated {secs}s ago</span>
+        </div>
+    )
+}
+
+function Shell() {
+    const { theme, toggle } = useTheme()
+    const [live, setLive] = useState(true)
+    const [lastUpdate, setLastUpdate] = useState(() => new Date())
+    const onTick = useCallback((d: Date) => setLastUpdate(d), [])
+
+    const iconBtn = 'flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface text-ink-soft transition hover:text-accent'
+
+    return (
+        <div className="min-h-full">
+            <nav className="sticky top-0 z-10 border-b border-line bg-surface/80 backdrop-blur">
+                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+                    <div className="flex items-center gap-2">
+                        <div className="h-6 w-6 rounded-md bg-gradient-to-br from-accent to-sky-500" />
+                        <span className="text-sm font-semibold text-ink">Fin Analytics</span>
+                        <span className="ml-2 hidden text-xs text-ink-soft sm:inline">/ Inventory</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <LiveBadge live={live} lastUpdate={lastUpdate} />
+                        <button className={iconBtn} onClick={() => setLive((l) => !l)}
+                            title={live ? 'Pause live feed (shows exact file figures)' : 'Resume live feed'}
+                            aria-label={live ? 'Pause live feed' : 'Resume live feed'}>
+                            {live ? <Pause size={15} /> : <Play size={15} />}
+                        </button>
+                        <button className={iconBtn} onClick={toggle}
+                            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            aria-label="Toggle theme">
+                            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                        </button>
+                    </div>
+                </div>
+            </nav>
+            <Dashboard live={live} onTick={onTick} />
+        </div>
+    )
+}
 
 export default function App() {
     return (
-        <div className="min-h-full">
-            <nav className="border-b border-line bg-white">
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-                    <div className="flex items-center gap-2">
-                        <div className="h-6 w-6 rounded bg-accent" />
-                        <span className="text-sm font-semibold text-ink">Fin Analytics</span>
-                    </div>
-                    <span className="text-xs text-ink-soft">Inventory</span>
-                </div>
-            </nav>
-            <Dashboard />
-        </div>
+        <ThemeProvider>
+            <Shell />
+        </ThemeProvider>
     )
 }

@@ -15,3 +15,6 @@ export const fmtDate = (d: Date | null) =>
 
 export const fmtDateShort = (d: Date | null) =>
     d ? new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' }).format(d) : '—'
+/** 1.2M / 845K style, for axes and labels */
+export const fmtCompact = (n: number, digits = 1) =>
+    new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: digits }).format(n)

@@ -2,7 +2,46 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+    color-scheme: light;
+    --page: 246 248 251;
+    --surface: 255 255 255;
+    --surface-muted: 241 245 249;
+    --line: 226 232 240;
+    --ink: 15 23 42;
+    --ink-soft: 100 116 139;
+    --accent: 13 148 136;
+    --accent-soft: 204 251 241;
+    --up: 0 128 64;
+    --down: 220 60 61;
+}
+
+.dark {
+    color-scheme: dark;
+    --page: 11 14 19;
+    --surface: 21 25 32;
+    --surface-muted: 30 36 46;
+    --line: 42 49 61;
+    --ink: 236 240 245;
+    --ink-soft: 148 160 178;
+    --accent: 45 212 191;
+    --accent-soft: 19 78 74;
+    --up: 83 197 86;
+    --down: 235 98 99;
+}
+
 html, body, #root { height: 100%; }
 body {
     @apply bg-page text-ink font-sans antialiased;
+    transition: background-color 0.3s ease, color 0.3s ease;
 }
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+.card {
+    @apply rounded-xl border border-line bg-surface shadow-sm;
+    transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+/* Recharts focus outline off */
+.recharts-wrapper *:focus { outline: none; }

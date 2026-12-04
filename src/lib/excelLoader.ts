@@ -80,13 +80,46 @@ function mapRow(row: Record<string, unknown>): InventoryItem {
     return decorateItem(raw)
 }
 
-/** Read an .xlsx/.xls File → InventoryItem[] */
-export async function parseInventoryFile(file: File): Promise<InventoryItem[]> {
-    const buf = await file.arrayBuffer()
+/** Parse workbook bytes → InventoryItem[] (first sheet) */
+export function parseInventoryBuffer(buf: ArrayBuffer): InventoryItem[] {
     const wb = XLSX.read(buf, { type: 'array', cellDates: true })
     const ws = wb.Sheets[wb.SheetNames[0]]
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '', raw: false })
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, {
+        defval: '',
+        raw: false,
+        dateNF: 'm/d/yyyy h:mm', // 4-digit years so toDate() never guesses the century
+    })
     return rows.map(mapRow).filter((r) => r.partNo || r.partDescription)
+}
+
+/** Read an .xlsx/.xls File → InventoryItem[] */
+export async function parseInventoryFile(file: File): Promise<InventoryItem[]> {
+    return parseInventoryBuffer(await file.arrayBuffer())
+}
+
+/**
+ * Any .xlsx / .xls / .csv placed in the project root folder is picked up at
+ * dev/build time. If there are several, the first one alphabetically wins.
+ */
+const rootWorkbooks = import.meta.glob('/*.{xlsx,xls,csv}', {
+    query: '?url',
+    import: 'default',
+    eager: true,
+}) as Record<string, string>
+
+/** Load the root-folder Excel if present, otherwise the bundled sample data. */
+export async function loadInitial(): Promise<{ items: InventoryItem[]; source: string }> {
+    const [path] = Object.keys(rootWorkbooks).sort()
+    if (path) {
+        try {
+            const res = await fetch(rootWorkbooks[path])
+            const items = parseInventoryBuffer(await res.arrayBuffer())
+            if (items.length) return { items, source: path.replace(/^\//, '') }
+        } catch (e) {
+            console.error('Could not read root workbook, falling back to sample data', e)
+        }
+    }
+    return { items: await loadMock(), source: 'Sample data' }
 }
 
 /** Load mock JSON from src/data/mockInventory.json */
