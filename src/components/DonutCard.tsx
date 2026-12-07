@@ -28,7 +28,7 @@ export function DonutCard({ title, subtitle, slices, colorOf, selected, onSelect
         <ChartCard title={title} subtitle={subtitle}
             right={selected ? <button onClick={() => onSelect(selected)} className="text-xs font-medium text-accent hover:underline">Clear</button> : undefined}>
             <div className="flex flex-col items-center gap-4 sm:flex-row">
-                <div className="relative h-48 w-48 shrink-0">
+                <div className="relative h-40 w-40 shrink-0">
                     <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                             <Pie data={shown} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="96%"
@@ -53,7 +53,7 @@ export function DonutCard({ title, subtitle, slices, colorOf, selected, onSelect
                         </PieChart>
                     </ResponsiveContainer>
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                        <span className="text-[10px] uppercase tracking-wide text-ink-soft">{selSlice ? selSlice.label : centerLabel}</span>
+                        <span className="max-w-[90px] truncate text-[10px] uppercase tracking-wide text-ink-soft">{selSlice ? selSlice.label : centerLabel}</span>
                         <AnimatedNumber value={selSlice ? selSlice.value : total} format={(n) => fmtCompact(n, 2)}
                             className="text-lg font-semibold text-ink" />
                     </div>
@@ -65,7 +65,7 @@ export function DonutCard({ title, subtitle, slices, colorOf, selected, onSelect
                         return (
                             <li key={s.key}>
                                 <button onClick={() => onSelect(s.key)}
-                                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-surface-muted ${selected === s.key ? 'bg-surface-muted' : ''} ${dim ? 'opacity-50' : ''}`}>
+                                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition hover:bg-surface-muted ${selected === s.key ? 'bg-surface-muted' : ''} ${dim ? 'opacity-50' : ''}`}>
                                     <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: colors.get(s.key) }} />
                                     <span className="truncate text-ink">{s.label}</span>
                                     <span className="ml-auto shrink-0 text-ink-soft">{s.count}</span>

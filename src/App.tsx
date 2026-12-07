@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Moon, Sun, Pause, Play } from 'lucide-react'
 import Dashboard from '@/pages/Dashboard'
+import logoLight from '@/assets/divasa-logo.png'
+import logoDark from '@/assets/divasa-logo-dark.png'
 import { ThemeProvider, useTheme } from '@/hooks/useTheme'
 
 function useSecondsSince(d: Date) {
@@ -37,11 +39,10 @@ function Shell() {
     return (
         <div className="min-h-full">
             <nav className="sticky top-0 z-10 border-b border-line bg-surface/80 backdrop-blur">
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-                    <div className="flex items-center gap-2">
-                        <div className="h-6 w-6 rounded-md bg-gradient-to-br from-accent to-sky-500" />
-                        <span className="text-sm font-semibold text-ink">Fin Analytics</span>
-                        <span className="ml-2 hidden text-xs text-ink-soft sm:inline">/ Inventory</span>
+                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-2.5">
+                    <div className="flex items-center gap-3">
+                        <img src={theme === 'dark' ? logoDark : logoLight} alt="Divasa" className="h-7 w-auto" />
+                        <span className="hidden border-l border-line pl-3 text-xs font-medium text-ink-soft sm:inline">Inventory Analytics</span>
                     </div>
                     <div className="flex items-center gap-2">
                         <LiveBadge live={live} lastUpdate={lastUpdate} />

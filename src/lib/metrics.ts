@@ -232,3 +232,62 @@ export function batches(items: InventoryItem[]): Batch[] {
     }
     return Array.from(map.values())
 }
+
+export interface PartCost {
+    partNo: string
+    description: string
+    unitCost: number
+    available: number
+    value: number
+}
+export interface CostCategory {
+    key: 'A' | 'B' | 'C'
+    label: string
+    share: string
+    parts: PartCost[]
+    minCost: number
+    maxCost: number
+    value: number
+}
+
+/**
+ * ABC split by unit cost (per part, highest first):
+ * A = top 20 % of parts, B = next 30 %, C = remaining 50 %.
+ */
+export function unitCostABC(items: InventoryItem[]): CostCategory[] {
+    const map = new Map<string, PartCost>()
+    for (const it of items) {
+        const p = map.get(it.partNo) ?? { partNo: it.partNo, description: it.partDescription, unitCost: 0, available: 0, value: 0 }
+        p.unitCost = Math.max(p.unitCost, it.unitCost)
+        p.available += it.availableQty
+        p.value += it.totalInventoryValue
+        map.set(it.partNo, p)
+    }
+    const all = [...map.values()].filter((p) => p.unitCost > 0).sort((a, b) => b.unitCost - a.unitCost)
+    const n = all.length
+    const aEnd = Math.ceil(n * 0.2)
+    const bEnd = Math.min(n, aEnd + Math.ceil(n * 0.3))
+    const make = (key: CostCategory['key'], label: string, share: string, parts: PartCost[]): CostCategory => ({
+        key, label, share, parts,
+        maxCost: parts[0]?.unitCost ?? 0,
+        minCost: parts[parts.length - 1]?.unitCost ?? 0,
+        value: parts.reduce((s, p) => s + p.value, 0),
+    })
+    return [
+        make('A', 'Category A', 'Top 20% of parts by unit cost', all.slice(0, aEnd)),
+        make('B', 'Category B', 'Next 30% of parts by unit cost', all.slice(aEnd, bEnd)),
+        make('C', 'Category C', 'Remaining 50% of parts by unit cost', all.slice(bEnd)),
+    ]
+}
+
+export function managers(items: InventoryItem[]) {
+    const map = new Map<string, { name: string; group: string; parts: Set<string> }>()
+    for (const it of items) {
+        if (!it.salesManager) continue
+        const m = map.get(it.salesManager) ?? { name: it.salesManager, group: it.salesGroup, parts: new Set<string>() }
+        m.parts.add(it.partNo)
+        map.set(it.salesManager, m)
+    }
+    return [...map.values()].map((m) => ({ name: m.name, group: m.group, parts: m.parts.size }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+}

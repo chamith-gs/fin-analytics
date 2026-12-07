@@ -1,15 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Banknote, Boxes, Clock, AlertTriangle, FileSpreadsheet } from 'lucide-react'
-import { PartSearch } from '@/components/PartSearch'
-import { PartPanel } from '@/components/PartPanel'
-import { ShelfLifeScatter } from '@/components/ShelfLifeScatter'
 import type { InventoryItem } from '@/types/inventory'
-import { byExpiry, bySite, byStatus, computeKpis, partIndex } from '@/lib/metrics'
+import { byExpiry, bySite, byStatus, computeKpis, managers, partIndex, unitCostABC } from '@/lib/metrics'
 import { fmtCurrency, fmtNumber } from '@/lib/format'
-
-const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
 import { loadInitial, type LoadReport } from '@/lib/excelLoader'
-import { DataCheck } from '@/components/DataCheck'
 import { applyFilters, type FilterKey, type Filters } from '@/lib/filters'
 import { exportLines } from '@/lib/exportExcel'
 import { useLiveItems, type Movement } from '@/hooks/useLiveItems'
@@ -18,10 +12,16 @@ import { KpiCard } from '@/components/KpiCard'
 import { DonutCard } from '@/components/DonutCard'
 import { ExpiryTimeline } from '@/components/ExpiryTimeline'
 import { BatchWatchlist } from '@/components/BatchWatchlist'
-import { StockSplitChart } from '@/components/StockSplitChart'
 import { DetailTable } from '@/components/DetailTable'
 import { FilterBar } from '@/components/FilterBar'
 import { ActivityLine } from '@/components/ActivityLine'
+import { PartSearch } from '@/components/PartSearch'
+import { PartPanel } from '@/components/PartPanel'
+import { ManagerSelect } from '@/components/ManagerSelect'
+import { UnitCostABC } from '@/components/UnitCostABC'
+import { DataCheck } from '@/components/DataCheck'
+
+const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
 
 const matchesSearch = (i: InventoryItem, q: string) =>
     !q || [i.partNo, i.partDescription, i.lotBatchNo, i.locationNo, i.site].some((v) => v.toLowerCase().includes(q))
@@ -55,6 +55,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
 
     const toggle = (k: FilterKey) => (v: string) =>
         setFilters((f) => ({ ...f, [k]: f[k] === v ? undefined : v }))
+    const setFilter = (k: FilterKey) => (v: string | undefined) => setFilters((f) => ({ ...f, [k]: v }))
     const removeFilter = (k: FilterKey) => setFilters((f) => ({ ...f, [k]: undefined }))
     const filtered = Object.values(filters).some(Boolean)
 
@@ -62,15 +63,20 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const view = (skip?: FilterKey) => applyFilters(liveItems, filters, skip)
     const all = useMemo(() => applyFilters(liveItems, filters), [liveItems, filters])
     const kpis = useMemo(() => computeKpis(all), [all])
+    const fileKpis = useMemo(() => computeKpis(items), [items])
     const sites = useMemo(() => [...new Set(items.map((i) => i.site))].sort(), [items])
-    const parts = useMemo(() => partIndex(liveItems), [liveItems])
+    const managerOptions = useMemo(() => managers(items), [items])
+    // part search & ABC respect the manager filter
+    const scoped = useMemo(() => applyFilters(liveItems, { manager: filters.manager }), [liveItems, filters.manager])
+    const parts = useMemo(() => partIndex(scoped), [scoped])
+    const abc = useMemo(() => unitCostABC(applyFilters(liveItems, filters, 'part')), [liveItems, filters])
     const partLines = useMemo(() => (filters.part ? liveItems.filter((i) => i.partNo === filters.part) : []), [liveItems, filters.part])
     const siteColor = (k: string) => c.categorical[Math.max(0, sites.indexOf(k)) % c.categorical.length]
+
     const openPart = (partNo: string) => {
         setFilters((f) => ({ ...f, part: partNo }))
         window.scrollTo({ top: 0, behavior: 'smooth' })
     }
-
     const openBatch = (lot: string) => {
         setSearch(lot)
         document.getElementById('detail-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -90,38 +96,42 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     }
 
     return (
-        <div className="mx-auto max-w-7xl px-6 pb-12 pt-8">
-            <header className="mb-5 space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                        <h1 className="text-2xl font-semibold text-ink">Inventory Overview</h1>
-                        <p className="text-sm text-ink-soft">
-                            {fmtNumber(computeKpis(items).parts)} parts · {fmtNumber(computeKpis(items).batches)} batches · {sites.join(', ')}
-                        </p>
-                    </div>
+        <div className="mx-auto max-w-7xl px-6 pb-12 pt-4">
+            {/* ---- toolbar: search left, manager right ---- */}
+            <header className="mb-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
+                    <span>
+                        <span className="font-semibold text-ink">Inventory Overview</span>
+                        {' · '}{fmtNumber(fileKpis.parts)} parts · {fmtNumber(fileKpis.batches)} batches · {sites.join(', ')}
+                    </span>
                     <div className="flex items-center gap-2">
-                        <span className="flex items-center gap-1.5 text-xs text-ink-soft">
-                            <FileSpreadsheet size={14} /> {source}
-                        </span>
+                        <span className="flex items-center gap-1.5"><FileSpreadsheet size={13} /> {source}</span>
                         <DataCheck report={report} source={source} />
                     </div>
                 </div>
-                <PartSearch parts={parts} selected={filters.part} onSelect={(p) => setFilters((f) => ({ ...f, part: p }))} />
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-2.5">
-                    <FilterBar filters={filters} search={search} onRemove={removeFilter}
-                        onClearSearch={() => setSearch('')} onClearAll={() => { setFilters({}); setSearch('') }} />
-                    {live && <ActivityLine move={lastMove as Movement | null} />}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <PartSearch parts={parts} selected={filters.part} onSelect={setFilter('part')} />
+                    <div className="hidden min-w-0 flex-1 justify-center lg:flex">
+                        {live && <ActivityLine move={lastMove as Movement | null} />}
+                    </div>
+                    <ManagerSelect options={managerOptions} value={filters.manager} onChange={setFilter('manager')} />
                 </div>
+                {(filtered || search) && (
+                    <div className="rounded-xl border border-line bg-surface px-4 py-2">
+                        <FilterBar filters={filters} search={search} onRemove={removeFilter}
+                            onClearSearch={() => setSearch('')} onClearAll={() => { setFilters({}); setSearch('') }} />
+                    </div>
+                )}
             </header>
 
             {filters.part && <PartPanel lines={partLines} onClose={() => removeFilter('part')} />}
 
+            {/* ---- at a glance: 4 cards + 3 pies ---- */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <KpiCard label="Available Stock Value" value={kpis.totalValue} format={kpiMoney}
                     sub={`LKR · ${fmtNumber(kpis.batches)} batches`} icon={<Banknote size={16} />} />
                 <KpiCard label="Available Units" value={kpis.totalAvailable} format={(n) => fmtNumber(Math.round(n))}
-                    sub={`${fmtNumber(kpis.parts)} parts · ${fmtNumber(kpis.lines)} lines`}
-                    icon={<Boxes size={16} />} />
+                    sub={`${fmtNumber(kpis.parts)} parts · ${fmtNumber(kpis.lines)} lines`} icon={<Boxes size={16} />} />
                 <KpiCard label="Expiring within 90 days" value={kpis.expiring90Value} format={kpiMoney}
                     sub={`${fmtNumber(kpis.expiring90Count)} lines · click to view`} icon={<Clock size={16} />} tone="warn"
                     onClick={() => toggle('expiry')('le90')} active={filters.expiry === 'le90'} />
@@ -130,31 +140,22 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                     onClick={() => toggle('expiry')('expired')} active={filters.expiry === 'expired'} />
             </section>
 
-            <SectionTitle hint="Click to filter everything on the page">Stock by Site &amp; Status</SectionTitle>
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <DonutCard title="Value by Site" subtitle="Share of available stock value" slices={bySite(view('site'))}
+            <section className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <DonutCard title="Value by Site" subtitle="Share of available value · click to filter" slices={bySite(view('site'))}
                     colorOf={siteColor} selected={filters.site} onSelect={toggle('site')} />
-                <DonutCard title="Stock Status" subtitle="Slow moving = no activity for 180+ days" slices={byStatus(view('status'))}
+                <DonutCard title="Stock Status" subtitle="Slow moving = no activity 180+ days" slices={byStatus(view('status'))}
                     colorOf={(k) => c.status[k]} selected={filters.status} onSelect={toggle('status')} />
-            </section>
-            <section className="mt-4">
-                <StockSplitChart items={view('site')} selected={filters.site} onSelect={toggle('site')} colorOf={siteColor} />
+                <DonutCard title="Stock by Time to Expiry" subtitle="Share of available value · click to filter"
+                    slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
+                    selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
             </section>
 
-            <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Shelf Life</SectionTitle>
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-                <div className="lg:col-span-2">
-                    <DonutCard title="Stock by Time to Expiry" subtitle="Share of available value · click a slice to drill down"
-                        slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
-                        selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
-                </div>
-                <div className="lg:col-span-3">
-                    <ShelfLifeScatter items={view('life')} selected={filters.life} onSelectLife={toggle('life')} onOpenPart={openPart} />
-                </div>
-            </section>
-            <section className="mt-4">
-                <ExpiryTimeline items={view('month')} selected={filters.month} onSelect={toggle('month')} />
-            </section>
+            {/* ---- below the fold ---- */}
+            <SectionTitle hint="Parts ranked by unit cost · click a bar to open the part">Unit Cost Analysis (A / B / C)</SectionTitle>
+            <UnitCostABC categories={abc} selected={filters.part} onSelect={openPart} />
+
+            <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Batches</SectionTitle>
+            <ExpiryTimeline items={view('month')} selected={filters.month} onSelect={toggle('month')} />
             <section className="mt-4">
                 <BatchWatchlist items={all} onOpenBatch={openBatch} />
             </section>

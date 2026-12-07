@@ -1,11 +1,11 @@
 import type { InventoryItem } from '@/types/inventory'
 import { EXPIRY_BUCKETS, LIFE_BUCKETS } from './metrics'
 
-export type FilterKey = 'part' | 'site' | 'expiry' | 'life' | 'status' | 'month'
+export type FilterKey = 'manager' | 'part' | 'site' | 'expiry' | 'life' | 'status' | 'month'
 export type Filters = Partial<Record<FilterKey, string>>
 
 export const FILTER_LABEL: Record<FilterKey, string> = {
-    part: 'Part', site: 'Site', expiry: 'Expiry', life: 'Shelf life', status: 'Status', month: 'Expires in',
+    manager: 'Manager', part: 'Part', site: 'Site', expiry: 'Expiry', life: 'Shelf life', status: 'Status', month: 'Expires in',
 }
 
 export function filterValueLabel(key: FilterKey, value: string) {
@@ -20,6 +20,7 @@ export function filterValueLabel(key: FilterKey, value: string) {
 }
 
 const match: Record<FilterKey, (i: InventoryItem, v: string) => boolean> = {
+    manager: (i, v) => i.salesManager === v,
     part: (i, v) => i.partNo === v,
     site: (i, v) => i.site === v,
     expiry: (i, v) => (v === 'le90' ? i.expiryBucket === '0-30' || i.expiryBucket === '31-90' : i.expiryBucket === v),
