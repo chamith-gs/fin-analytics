@@ -14,10 +14,11 @@ interface Props {
     onSelect: (key: string) => void
     centerLabel?: string
     hideEmpty?: boolean
+    countLabel?: string
 }
 
 /** Clickable donut + legend. Click a slice or legend row to filter the whole dashboard. */
-export function DonutCard({ title, subtitle, slices, colorOf, selected, onSelect, centerLabel = 'Total value', hideEmpty = true }: Props) {
+export function DonutCard({ title, subtitle, slices, colorOf, selected, onSelect, centerLabel = 'Total value', hideEmpty = true, countLabel = 'line' }: Props) {
     const c = useChartColors()
     const shown = hideEmpty ? slices.filter((s) => s.count > 0) : slices
     const total = shown.reduce((s, x) => s + x.value, 0)
@@ -45,7 +46,7 @@ export function DonutCard({ title, subtitle, slices, colorOf, selected, onSelect
                                 return (
                                     <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg">
                                         <div className="font-semibold text-ink">{s.label}</div>
-                                        <div className="tabular text-ink-soft">{fmtCurrency(s.value)} · {s.count} line{s.count === 1 ? '' : 's'}</div>
+                                        <div className="tabular text-ink-soft">{fmtCurrency(s.value)} · {s.count} {countLabel}{s.count === 1 ? '' : 's'}</div>
                                         <div className="mt-1 text-[10px] text-ink-soft">Click to filter</div>
                                     </div>
                                 )

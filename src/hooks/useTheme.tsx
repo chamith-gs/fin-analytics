@@ -47,6 +47,8 @@ export function useChartColors() {
             ? ['#338CED', '#E76624', '#00A888', '#D28E05', '#E24D8B', '#0AAC23', '#9887EF', '#EB6263']
             : ['#257DE0', '#F47230', '#00B894', '#F2A600', '#EE7FAC', '#008A17', '#6A4CE2', '#EC4647'],
         expiry: urgency as Record<string, string>,
+        // ordinal violet ramp for unit-cost categories (A = strongest)
+        abc: (dark ? { A: '#B3A6F5', B: '#8775EC', C: '#5A45C4' } : { A: '#4F35C9', B: '#7F6BE6', C: '#B7AAF5' }) as Record<string, string>,
         life: {
             expired: urgency.expired, '<25': urgency['0-30'], '25-50': urgency['31-90'],
             '50-75': urgency['181-365'], '>75': urgency['>365'], unknown: urgency.none,

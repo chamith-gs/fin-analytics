@@ -18,7 +18,7 @@ import { ActivityLine } from '@/components/ActivityLine'
 import { PartSearch } from '@/components/PartSearch'
 import { PartPanel } from '@/components/PartPanel'
 import { ManagerSelect } from '@/components/ManagerSelect'
-import { UnitCostABC } from '@/components/UnitCostABC'
+import { CategoryRows } from '@/components/UnitCostABC'
 import { DataCheck } from '@/components/DataCheck'
 
 const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
@@ -59,9 +59,20 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const removeFilter = (k: FilterKey) => setFilters((f) => ({ ...f, [k]: undefined }))
     const filtered = Object.values(filters).some(Boolean)
 
+    // Unit-cost categories (A/B/C) are ranked within the current filters (but not the part / category itself)
+    const abc = useMemo(() => unitCostABC(applyFilters(liveItems, filters, ['abc', 'part'])), [liveItems, filters])
+    const abcMap = useMemo(() => {
+        const m = new Map<string, string>()
+        abc.forEach((cat) => cat.parts.forEach((p) => m.set(p.partNo, cat.key)))
+        return m
+    }, [abc])
+    const abcOf = (partNo: string) => abcMap.get(partNo)
+    const abcCat = abc.find((cat) => cat.key === filters.abc)
+
     // Each chart ignores its own filter so it keeps showing every slice (selected one highlighted)
-    const view = (skip?: FilterKey) => applyFilters(liveItems, filters, skip)
-    const all = useMemo(() => applyFilters(liveItems, filters), [liveItems, filters])
+    const view = (skip?: FilterKey) => applyFilters(liveItems, filters, skip, abcOf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const all = useMemo(() => applyFilters(liveItems, filters, undefined, abcOf), [liveItems, filters, abcMap])
     const kpis = useMemo(() => computeKpis(all), [all])
     const fileKpis = useMemo(() => computeKpis(items), [items])
     const sites = useMemo(() => [...new Set(items.map((i) => i.site))].sort(), [items])
@@ -69,7 +80,6 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     // part search & ABC respect the manager filter
     const scoped = useMemo(() => applyFilters(liveItems, { manager: filters.manager }), [liveItems, filters.manager])
     const parts = useMemo(() => partIndex(scoped), [scoped])
-    const abc = useMemo(() => unitCostABC(applyFilters(liveItems, filters, 'part')), [liveItems, filters])
     const partLines = useMemo(() => (filters.part ? liveItems.filter((i) => i.partNo === filters.part) : []), [liveItems, filters.part])
     const siteColor = (k: string) => c.categorical[Math.max(0, sites.indexOf(k)) % c.categorical.length]
 
@@ -83,7 +93,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     }
     const doExport = () => {
         const q = search.trim().toLowerCase()
-        exportLines(applyFilters(items, filters).filter((i) => matchesSearch(i, q)))
+        exportLines(applyFilters(items, filters, undefined, abcOf).filter((i) => matchesSearch(i, q)))
     }
 
     if (loading) {
@@ -140,7 +150,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                     onClick={() => toggle('expiry')('expired')} active={filters.expiry === 'expired'} />
             </section>
 
-            <section className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <section className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <DonutCard title="Value by Site" subtitle="Share of available value · click to filter" slices={bySite(view('site'))}
                     colorOf={siteColor} selected={filters.site} onSelect={toggle('site')} />
                 <DonutCard title="Stock Status" subtitle="Slow moving = no activity 180+ days" slices={byStatus(view('status'))}
@@ -148,11 +158,16 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                 <DonutCard title="Stock by Time to Expiry" subtitle="Share of available value · click to filter"
                     slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
                     selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
+                <DonutCard title="Unit Cost Categories" subtitle="A = top 20% of parts by unit cost · B = next 30% · C = rest · click to list products"
+                    slices={abc.map((cat) => ({ key: cat.key, label: `${cat.label} · ${cat.key === 'A' ? 'top 20%' : cat.key === 'B' ? 'next 30%' : 'rest 50%'}`, value: cat.value, count: cat.parts.length }))}
+                    colorOf={(k) => c.abc[k]} selected={filters.abc} onSelect={toggle('abc')} countLabel="part" />
             </section>
 
-            {/* ---- below the fold ---- */}
-            <SectionTitle hint="Parts ranked by unit cost · click a bar to open the part">Unit Cost Analysis (A / B / C)</SectionTitle>
-            <UnitCostABC categories={abc} selected={filters.part} onSelect={openPart} />
+            {abcCat && (
+                <section className="mt-4">
+                    <CategoryRows cat={abcCat} selectedPart={filters.part} onOpenPart={openPart} onClose={() => removeFilter('abc')} />
+                </section>
+            )}
 
             <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Batches</SectionTitle>
             <ExpiryTimeline items={view('month')} selected={filters.month} onSelect={toggle('month')} />

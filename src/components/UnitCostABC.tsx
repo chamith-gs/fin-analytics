@@ -1,90 +1,68 @@
-import { useEffect, useRef, useState } from 'react'
-import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from 'recharts'
-import type { CostCategory, PartCost } from '@/lib/metrics'
-import { fmtCompact, fmtCurrency, fmtNumber } from '@/lib/format'
+import { useMemo, useState } from 'react'
+import { Search, X } from 'lucide-react'
+import type { CostCategory } from '@/lib/metrics'
+import { fmtCurrency, fmtNumber } from '@/lib/format'
 import { useChartColors } from '@/hooks/useTheme'
 import { ChartCard } from './ChartCard'
 
-const SLOT = 26        // px per bar once the chart needs to scroll
-const HEIGHT = 300
-
-function useWidth() {
-    const ref = useRef<HTMLDivElement>(null)
-    const [w, setW] = useState(1000)
-    useEffect(() => {
-        if (!ref.current) return
-        const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
-        ro.observe(ref.current)
-        return () => ro.disconnect()
-    }, [])
-    return { ref, w }
-}
-
-const short = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s)
-
-function CategoryChart({ cat, color, selected, onSelect }:
-    { cat: CostCategory; color: string; selected?: string; onSelect: (partNo: string) => void }) {
+/** Products of one unit-cost category as ranked rows with a horizontal unit-cost bar. */
+export function CategoryRows({ cat, selectedPart, onOpenPart, onClose }: {
+    cat: CostCategory
+    selectedPart?: string
+    onOpenPart: (partNo: string) => void
+    onClose: () => void
+}) {
     const c = useChartColors()
-    const { ref, w } = useWidth()
-    const n = cat.parts.length
-    const width = Math.max(w, n * SLOT)
-    const big = n > 300
+    const [q, setQ] = useState('')
+    const color = c.abc[cat.key]
+    const max = cat.maxCost || 1
+    const rows = useMemo(() => {
+        const s = q.trim().toLowerCase()
+        const ranked = cat.parts.map((p, i) => ({ ...p, rank: i + 1 }))
+        return s ? ranked.filter((p) => p.partNo.toLowerCase().includes(s) || p.description.toLowerCase().includes(s)) : ranked
+    }, [cat, q])
 
     return (
         <ChartCard
             title={`${cat.label} — ${cat.share}`}
-            subtitle={n
-                ? `${fmtNumber(n)} part${n === 1 ? "" : "s"} · ${fmtCurrency(cat.minCost)} – ${fmtCurrency(cat.maxCost)} per unit · ${fmtCurrency(cat.value)} available value${width > w ? ' · scroll sideways for all parts' : ''}`
-                : 'No parts in this category for the current filters'}
-            right={<span className="rounded-md px-2 py-0.5 text-xs font-bold text-white" style={{ background: color }}>{cat.key}</span>}>
-            <div ref={ref} className="-mx-1 overflow-x-auto pb-1">
-                {n > 0 && (
-                    <BarChart width={width} height={HEIGHT} data={cat.parts} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
-                        <CartesianGrid stroke={c.grid} vertical={false} />
-                        <XAxis dataKey="description" interval={0} height={90} tickLine={false} axisLine={{ stroke: c.grid }}
-                            tick={({ x, y, payload }: { x: number; y: number; payload: { value: string } }) => (
-                                <text x={x} y={y + 6} transform={`rotate(-50 ${x} ${y + 6})`} textAnchor="end" fontSize={10} fill={c.axis}>
-                                    {short(payload.value)}
-                                </text>
-                            )} />
-                        <YAxis tick={{ fontSize: 11, fill: c.axis }} axisLine={false} tickLine={false} width={52}
-                            tickFormatter={(v: number) => fmtCompact(v)} />
-                        <Tooltip cursor={{ fill: c.grid, opacity: 0.5 }} content={({ active, payload }) => {
-                            if (!active || !payload?.length) return null
-                            const p = payload[0].payload as PartCost
-                            return (
-                                <div className="rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg">
-                                    <div className="font-semibold text-ink">{p.description}</div>
-                                    <div className="text-ink-soft">{p.partNo}</div>
-                                    <div className="tabular mt-1 text-ink">{fmtCurrency(p.unitCost)} per unit</div>
-                                    <div className="tabular text-ink-soft">{fmtNumber(p.available)} available · {fmtCurrency(p.value)}</div>
-                                    <div className="mt-1 text-[10px] text-ink-soft">Click to open this part</div>
-                                </div>
-                            )
-                        }} />
-                        <Bar dataKey="unitCost" radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={!big} cursor="pointer"
-                            onClick={(d: { partNo?: string }) => d.partNo && onSelect(d.partNo)}>
-                            {cat.parts.map((p) => (
-                                <Cell key={p.partNo} fill={color} opacity={selected && selected !== p.partNo ? 0.25 : 1} />
-                            ))}
-                        </Bar>
-                    </BarChart>
-                )}
+            subtitle={`${fmtNumber(cat.parts.length)} part${cat.parts.length === 1 ? '' : 's'} · ${fmtCurrency(cat.minCost)} – ${fmtCurrency(cat.maxCost)} per unit · ${fmtCurrency(cat.value)} available value · click a row to open the part`}
+            right={
+                <div className="flex items-center gap-2">
+                    <div className="relative">
+                        <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-soft" />
+                        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Find in category ${cat.key}…`}
+                            className="w-48 rounded-lg border border-line bg-surface py-1.5 pl-8 pr-2 text-xs text-ink placeholder:text-ink-soft focus:border-accent focus:outline-none" />
+                    </div>
+                    <button onClick={onClose} aria-label="Close category" className="rounded-lg p-1 text-ink-soft hover:bg-surface-muted hover:text-ink">
+                        <X size={16} />
+                    </button>
+                </div>
+            }>
+            <div className="-mx-5">
+                <div className="grid grid-cols-[48px_minmax(0,2.2fr)_minmax(0,3fr)_110px_100px_130px] gap-3 border-b border-line px-5 py-2 text-[11px] uppercase tracking-wide text-ink-soft">
+                    <span>#</span><span>Product</span><span>Unit cost</span>
+                    <span className="text-right">Per unit</span><span className="text-right">Available</span><span className="text-right">Value</span>
+                </div>
+                <div className="max-h-[520px] overflow-y-auto">
+                    {rows.map((p) => (
+                        <button key={p.partNo} onClick={() => onOpenPart(p.partNo)}
+                            className={`grid w-full grid-cols-[48px_minmax(0,2.2fr)_minmax(0,3fr)_110px_100px_130px] items-center gap-3 border-b border-line/60 px-5 py-2 text-left text-sm transition hover:bg-surface-muted/60 ${selectedPart === p.partNo ? 'bg-accent/10' : ''}`}>
+                            <span className="tabular text-xs text-ink-soft">{p.rank}</span>
+                            <span className="min-w-0">
+                                <span className="block truncate font-medium text-ink" title={p.description}>{p.description || '—'}</span>
+                                <span className="block font-mono text-[11px] text-ink-soft">{p.partNo}</span>
+                            </span>
+                            <span className="h-2.5 overflow-hidden rounded-full bg-surface-muted">
+                                <span className="block h-full rounded-full" style={{ width: `${Math.max(1.5, (p.unitCost / max) * 100)}%`, background: color }} />
+                            </span>
+                            <span className="tabular text-right font-medium text-ink">{fmtCurrency(p.unitCost)}</span>
+                            <span className="tabular text-right text-ink-soft">{fmtNumber(Math.round(p.available))}</span>
+                            <span className="tabular text-right text-ink">{fmtCurrency(p.value)}</span>
+                        </button>
+                    ))}
+                    {!rows.length && <div className="px-5 py-6 text-center text-xs text-ink-soft">No products match.</div>}
+                </div>
             </div>
         </ChartCard>
-    )
-}
-
-/** Unit-cost ABC analysis: three vertical bar charts, highest unit cost first. */
-export function UnitCostABC({ categories, selected, onSelect }:
-    { categories: CostCategory[]; selected?: string; onSelect: (partNo: string) => void }) {
-    const c = useChartColors()
-    const color = { A: c.categorical[0], B: c.categorical[1], C: c.categorical[2] }
-    return (
-        <div className="space-y-4">
-            {categories.map((cat) => (
-                <CategoryChart key={cat.key} cat={cat} color={color[cat.key]} selected={selected} onSelect={onSelect} />
-            ))}
-        </div>
     )
 }
