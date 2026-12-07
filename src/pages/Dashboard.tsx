@@ -8,7 +8,8 @@ import { byExpiry, bySite, byStatus, computeKpis, partIndex } from '@/lib/metric
 import { fmtCurrency, fmtNumber } from '@/lib/format'
 
 const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
-import { loadInitial } from '@/lib/excelLoader'
+import { loadInitial, type LoadReport } from '@/lib/excelLoader'
+import { DataCheck } from '@/components/DataCheck'
 import { applyFilters, type FilterKey, type Filters } from '@/lib/filters'
 import { exportLines } from '@/lib/exportExcel'
 import { useLiveItems, type Movement } from '@/hooks/useLiveItems'
@@ -38,13 +39,14 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const c = useChartColors()
     const [items, setItems] = useState<InventoryItem[]>([])
     const [source, setSource] = useState('')
+    const [report, setReport] = useState<LoadReport | null>(null)
     const [loading, setLoading] = useState(true)
     const [filters, setFilters] = useState<Filters>({})
     const [search, setSearch] = useState('')
 
     useEffect(() => {
         loadInitial()
-            .then(({ items, source }) => { setItems(items); setSource(source) })
+            .then(({ items, source, report }) => { setItems(items); setSource(source); setReport(report) })
             .finally(() => setLoading(false))
     }, [])
 
@@ -97,9 +99,12 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                             {fmtNumber(computeKpis(items).parts)} parts · {fmtNumber(computeKpis(items).batches)} batches · {sites.join(', ')}
                         </p>
                     </div>
-                    <span className="flex items-center gap-1.5 text-xs text-ink-soft">
-                        <FileSpreadsheet size={14} /> {source}
-                    </span>
+                    <div className="flex items-center gap-2">
+                        <span className="flex items-center gap-1.5 text-xs text-ink-soft">
+                            <FileSpreadsheet size={14} /> {source}
+                        </span>
+                        <DataCheck report={report} source={source} />
+                    </div>
                 </div>
                 <PartSearch parts={parts} selected={filters.part} onSelect={(p) => setFilters((f) => ({ ...f, part: p }))} />
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-2.5">
