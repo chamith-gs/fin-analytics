@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Banknote, Boxes, Clock, AlertTriangle, FileSpreadsheet } from 'lucide-react'
+import { PartSearch } from '@/components/PartSearch'
+import { PartPanel } from '@/components/PartPanel'
+import { ShelfLifeScatter } from '@/components/ShelfLifeScatter'
 import type { InventoryItem } from '@/types/inventory'
-import { byExpiry, byLife, bySite, byStatus, computeKpis } from '@/lib/metrics'
+import { byExpiry, bySite, byStatus, computeKpis, partIndex } from '@/lib/metrics'
 import { fmtCurrency, fmtNumber } from '@/lib/format'
 
 const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
@@ -58,6 +61,13 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const all = useMemo(() => applyFilters(liveItems, filters), [liveItems, filters])
     const kpis = useMemo(() => computeKpis(all), [all])
     const sites = useMemo(() => [...new Set(items.map((i) => i.site))].sort(), [items])
+    const parts = useMemo(() => partIndex(liveItems), [liveItems])
+    const partLines = useMemo(() => (filters.part ? liveItems.filter((i) => i.partNo === filters.part) : []), [liveItems, filters.part])
+    const siteColor = (k: string) => c.categorical[Math.max(0, sites.indexOf(k)) % c.categorical.length]
+    const openPart = (partNo: string) => {
+        setFilters((f) => ({ ...f, part: partNo }))
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
 
     const openBatch = (lot: string) => {
         setSearch(lot)
@@ -84,13 +94,14 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                     <div>
                         <h1 className="text-2xl font-semibold text-ink">Inventory Overview</h1>
                         <p className="text-sm text-ink-soft">
-                            {fmtNumber(items.length)} stock lines · {fmtNumber(computeKpis(items).batches)} batches · {sites.length} sites
+                            {fmtNumber(computeKpis(items).parts)} parts · {fmtNumber(computeKpis(items).batches)} batches · {sites.join(', ')}
                         </p>
                     </div>
                     <span className="flex items-center gap-1.5 text-xs text-ink-soft">
                         <FileSpreadsheet size={14} /> {source}
                     </span>
                 </div>
+                <PartSearch parts={parts} selected={filters.part} onSelect={(p) => setFilters((f) => ({ ...f, part: p }))} />
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-2.5">
                     <FilterBar filters={filters} search={search} onRemove={removeFilter}
                         onClearSearch={() => setSearch('')} onClearAll={() => { setFilters({}); setSearch('') }} />
@@ -98,11 +109,13 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                 </div>
             </header>
 
+            {filters.part && <PartPanel lines={partLines} onClose={() => removeFilter('part')} />}
+
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <KpiCard label="Total Inventory Value" value={kpis.totalValue} format={kpiMoney}
-                    sub={`LKR · ${fmtNumber(kpis.lines)} lines`} icon={<Banknote size={16} />} />
-                <KpiCard label="On-Hand Units" value={kpis.totalOnHand} format={(n) => fmtNumber(Math.round(n))}
-                    sub={<>{fmtNumber(kpis.totalOnHand - kpis.totalReserved)} available · {fmtNumber(kpis.totalReserved)} reserved</>}
+                <KpiCard label="Available Stock Value" value={kpis.totalValue} format={kpiMoney}
+                    sub={`LKR · ${fmtNumber(kpis.batches)} batches`} icon={<Banknote size={16} />} />
+                <KpiCard label="Available Units" value={kpis.totalAvailable} format={(n) => fmtNumber(Math.round(n))}
+                    sub={`${fmtNumber(kpis.parts)} parts · ${fmtNumber(kpis.lines)} lines`}
                     icon={<Boxes size={16} />} />
                 <KpiCard label="Expiring within 90 days" value={kpis.expiring90Value} format={kpiMoney}
                     sub={`${fmtNumber(kpis.expiring90Count)} lines · click to view`} icon={<Clock size={16} />} tone="warn"
@@ -112,32 +125,33 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                     onClick={() => toggle('expiry')('expired')} active={filters.expiry === 'expired'} />
             </section>
 
-            <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Shelf Life</SectionTitle>
+            <SectionTitle hint="Click to filter everything on the page">Stock by Site &amp; Status</SectionTitle>
             <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <DonutCard title="Stock by Time to Expiry" subtitle="Share of inventory value · click a slice to drill down"
-                    slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
-                    selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
-                <DonutCard title="Remaining Shelf Life" subtitle="% of shelf life left (receipt → expiry) · by value"
-                    slices={byLife(view('life'))} colorOf={(k) => c.life[k]}
-                    selected={filters.life} onSelect={toggle('life')} />
+                <DonutCard title="Value by Site" subtitle="Share of available stock value" slices={bySite(view('site'))}
+                    colorOf={siteColor} selected={filters.site} onSelect={toggle('site')} />
+                <DonutCard title="Stock Status" subtitle="Slow moving = no activity for 180+ days" slices={byStatus(view('status'))}
+                    colorOf={(k) => c.status[k]} selected={filters.status} onSelect={toggle('status')} />
+            </section>
+            <section className="mt-4">
+                <StockSplitChart items={view('site')} selected={filters.site} onSelect={toggle('site')} colorOf={siteColor} />
+            </section>
+
+            <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Shelf Life</SectionTitle>
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+                <div className="lg:col-span-2">
+                    <DonutCard title="Stock by Time to Expiry" subtitle="Share of available value · click a slice to drill down"
+                        slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
+                        selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
+                </div>
+                <div className="lg:col-span-3">
+                    <ShelfLifeScatter items={view('life')} selected={filters.life} onSelectLife={toggle('life')} onOpenPart={openPart} />
+                </div>
             </section>
             <section className="mt-4">
                 <ExpiryTimeline items={view('month')} selected={filters.month} onSelect={toggle('month')} />
             </section>
             <section className="mt-4">
                 <BatchWatchlist items={all} onOpenBatch={openBatch} />
-            </section>
-
-            <SectionTitle hint="Click to filter everything on the page">Stock by Site &amp; Status</SectionTitle>
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <DonutCard title="Value by Site" subtitle="Share of inventory value" slices={bySite(view('site'))}
-                    colorOf={(k) => c.categorical[sites.indexOf(k) % c.categorical.length]}
-                    selected={filters.site} onSelect={toggle('site')} />
-                <DonutCard title="Stock Status" subtitle="Restricted, frozen & slow-moving stock" slices={byStatus(view('status'))}
-                    colorOf={(k) => c.status[k]} selected={filters.status} onSelect={toggle('status')} />
-                <div className="lg:col-span-2">
-                    <StockSplitChart items={view('site')} selected={filters.site} onSelect={toggle('site')} />
-                </div>
             </section>
 
             <SectionTitle hint="Every line behind the charts above">Stock Line Details</SectionTitle>

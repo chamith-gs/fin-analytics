@@ -76,7 +76,11 @@ function mapRow(row: Record<string, unknown>): InventoryItem {
         ownership: toStr(row['Ownership']),
         owner: toStr(row['Owner']),
         ownerName: toStr(row['Owner Name']),
+        salesGroup: toStr(row['Sales Group']),
+        salesManager: toStr(row['Sales manager'] ?? row['Sales Manager']),
     }
+    // Dashboard works on AVAILABLE stock only: value = available qty × unit cost
+    if (raw.unitCost > 0) raw.totalInventoryValue = raw.availableQty * raw.unitCost
     return decorateItem(raw)
 }
 

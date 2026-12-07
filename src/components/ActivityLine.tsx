@@ -25,7 +25,7 @@ export function ActivityLine({ move }: { move: Movement | null }) {
                 <Icon size={12} />
             </span>
             <span className="truncate">
-                <span className="font-medium text-ink">{move.kind} {fmtNumber(move.qty)} {move.item.uom}</span>
+                <span className="font-medium text-ink">{move.kind} {fmtNumber(move.qty)}{move.item.uom ? ` ${move.item.uom}` : ' units'}</span>
                 {' · '}{move.item.partDescription || move.item.partNo}
                 {move.item.lotBatchNo ? ` · Lot ${move.item.lotBatchNo}` : ''}
                 {' · '}{move.item.site}

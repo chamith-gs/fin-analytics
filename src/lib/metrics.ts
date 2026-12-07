@@ -59,8 +59,8 @@ export function decorateItem(raw: Omit<InventoryItem, Derived>): InventoryItem {
 
 export interface Kpis {
     totalValue: number
-    totalOnHand: number
-    totalReserved: number
+    totalAvailable: number
+    parts: number
     lines: number
     batches: number
     expiring90Count: number
@@ -70,13 +70,14 @@ export interface Kpis {
 }
 
 export function computeKpis(items: InventoryItem[]): Kpis {
-    const k: Kpis = { totalValue: 0, totalOnHand: 0, totalReserved: 0, lines: items.length, batches: 0,
+    const k: Kpis = { totalValue: 0, totalAvailable: 0, parts: 0, lines: items.length, batches: 0,
         expiring90Count: 0, expiring90Value: 0, expiredValue: 0, expiredCount: 0 }
     const batches = new Set<string>()
+    const parts = new Set<string>()
     for (const it of items) {
         k.totalValue += it.totalInventoryValue
-        k.totalOnHand += it.onHandQty
-        k.totalReserved += it.reservedQty
+        k.totalAvailable += it.availableQty
+        parts.add(it.partNo)
         if (it.lotBatchNo) batches.add(`${it.partNo}|${it.lotBatchNo}`)
         if (it.expiryBucket === '0-30' || it.expiryBucket === '31-90') {
             k.expiring90Count += 1
@@ -85,6 +86,7 @@ export function computeKpis(items: InventoryItem[]): Kpis {
         if (it.isExpired) { k.expiredCount += 1; k.expiredValue += it.totalInventoryValue }
     }
     k.batches = batches.size
+    k.parts = parts.size
     return k
 }
 
@@ -141,15 +143,29 @@ export function bySite(items: InventoryItem[]): Slice[] {
     return Array.from(map.values()).sort((a, b) => b.value - a.value)
 }
 
-export function stockBySite(items: InventoryItem[]) {
-    const map = new Map<string, { site: string; available: number; reserved: number }>()
+export function availableBySite(items: InventoryItem[]) {
+    const map = new Map<string, { site: string; available: number; batches: Set<string> }>()
     for (const it of items) {
-        const row = map.get(it.site) ?? { site: it.site, available: 0, reserved: 0 }
-        row.available += Math.max(0, it.onHandQty - it.reservedQty)
-        row.reserved += it.reservedQty
+        const row = map.get(it.site) ?? { site: it.site, available: 0, batches: new Set<string>() }
+        row.available += it.availableQty
+        row.batches.add(`${it.partNo}|${it.lotBatchNo}`)
         map.set(it.site, row)
     }
-    return Array.from(map.values()).sort((a, b) => b.available + b.reserved - (a.available + a.reserved))
+    return Array.from(map.values())
+        .map((r) => ({ site: r.site, available: r.available, batches: r.batches.size }))
+        .sort((a, b) => b.available - a.available)
+}
+
+/** Part list for the search box. */
+export function partIndex(items: InventoryItem[]) {
+    const map = new Map<string, { partNo: string; description: string; available: number; batches: Set<string> }>()
+    for (const it of items) {
+        const p = map.get(it.partNo) ?? { partNo: it.partNo, description: it.partDescription, available: 0, batches: new Set<string>() }
+        p.available += it.availableQty
+        p.batches.add(it.lotBatchNo)
+        map.set(it.partNo, p)
+    }
+    return Array.from(map.values()).map((p) => ({ ...p, batches: p.batches.size }))
 }
 
 /** Value expiring in each of the next 12 months (plus already expired). */
@@ -179,9 +195,8 @@ export interface Batch {
     lotBatchNo: string
     sites: string[]
     locations: number
-    onHandQty: number
     availableQty: number
-    uom: string
+    unitCost: number
     value: number
     expirationDate: Date | null
     receiptDate: Date | null
@@ -198,14 +213,13 @@ export function batches(items: InventoryItem[]): Batch[] {
         let b = map.get(key)
         if (!b) {
             b = { key, partNo: it.partNo, partDescription: it.partDescription, lotBatchNo: it.lotBatchNo,
-                sites: [], locations: 0, onHandQty: 0, availableQty: 0, uom: it.uom, value: 0,
+                sites: [], locations: 0, availableQty: 0, unitCost: it.unitCost, value: 0,
                 expirationDate: it.expirationDate, receiptDate: it.receiptDate, daysToExpiry: it.daysToExpiry,
                 shelfLifePct: it.shelfLifePct, expiryBucket: it.expiryBucket }
             map.set(key, b)
         }
         if (!b.sites.includes(it.site)) b.sites.push(it.site)
         b.locations += 1
-        b.onHandQty += it.onHandQty
         b.availableQty += it.availableQty
         b.value += it.totalInventoryValue
         // earliest expiry wins

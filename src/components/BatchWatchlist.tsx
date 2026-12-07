@@ -38,7 +38,7 @@ export function BatchWatchlist({ items, onOpenBatch }: { items: InventoryItem[];
                             <th className="px-5 py-2 font-medium">Batch / Lot</th>
                             <th className="px-3 py-2 font-medium">Part</th>
                             <th className="px-3 py-2 font-medium">Site</th>
-                            <th className="px-3 py-2 text-right font-medium">Qty</th>
+                            <th className="px-3 py-2 text-right font-medium">Available</th>
                             <th className="px-3 py-2 font-medium">Expiry</th>
                             <th className="px-3 py-2 font-medium">Status</th>
                             <th className="px-3 py-2 font-medium">Shelf life left</th>
@@ -56,8 +56,7 @@ export function BatchWatchlist({ items, onOpenBatch }: { items: InventoryItem[];
                                 </td>
                                 <td className="px-3 py-2.5 text-ink-soft">{b.sites.join(', ')}</td>
                                 <td className="px-3 py-2.5 text-right">
-                                    <AnimatedNumber value={b.onHandQty} format={(n) => fmtNumber(Math.round(n))} className="text-ink" />
-                                    <span className="ml-1 text-xs text-ink-soft">{b.uom}</span>
+                                    <AnimatedNumber value={b.availableQty} format={(n) => fmtNumber(Math.round(n))} className="text-ink" />
                                 </td>
                                 <td className="px-3 py-2.5 text-ink-soft">{fmtDate(b.expirationDate)}</td>
                                 <td className="px-3 py-2.5">

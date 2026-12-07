@@ -7,7 +7,7 @@ import { AnimatedNumber } from './AnimatedNumber'
 import { ShelfLifeBar, daysLeftLabel } from './ShelfLifeBar'
 import { urgencyBadge } from './BatchWatchlist'
 
-type SortKey = 'site' | 'partNo' | 'partDescription' | 'lotBatchNo' | 'locationNo' | 'onHandQty' | 'reservedQty' |
+type SortKey = 'site' | 'partNo' | 'partDescription' | 'lotBatchNo' | 'locationNo' |
     'availableQty' | 'daysToExpiry' | 'shelfLifePct' | 'unitCost' | 'totalInventoryValue' | 'daysSinceActivity' | 'stockStatus'
 
 const COLS: { key: SortKey; label: string; num?: boolean }[] = [
@@ -15,14 +15,12 @@ const COLS: { key: SortKey; label: string; num?: boolean }[] = [
     { key: 'partDescription', label: 'Part' },
     { key: 'lotBatchNo', label: 'Lot / Batch' },
     { key: 'locationNo', label: 'Location' },
-    { key: 'onHandQty', label: 'On hand', num: true },
-    { key: 'reservedQty', label: 'Reserved', num: true },
     { key: 'availableQty', label: 'Available', num: true },
     { key: 'daysToExpiry', label: 'Expiry' },
     { key: 'shelfLifePct', label: 'Shelf life' },
     { key: 'stockStatus', label: 'Status' },
     { key: 'unitCost', label: 'Unit cost', num: true },
-    { key: 'totalInventoryValue', label: 'Value', num: true },
+    { key: 'totalInventoryValue', label: 'Available value', num: true },
 ]
 
 const PAGE = 25
@@ -88,7 +86,7 @@ export function DetailTable({ items, search, onSearch, onExport, filtered }: {
             </div>
 
             <div className="-mx-5 overflow-x-auto">
-                <table className="w-full min-w-[1180px] text-sm">
+                <table className="w-full min-w-[1080px] text-sm">
                     <thead>
                         <tr className="border-b border-line text-[11px] uppercase tracking-wide text-ink-soft">
                             {COLS.map((col, i) => (
@@ -112,11 +110,6 @@ export function DetailTable({ items, search, onSearch, onExport, filtered }: {
                                 </td>
                                 <td className="px-3 py-2 font-mono text-xs text-ink">{r.lotBatchNo || '—'}</td>
                                 <td className="max-w-[160px] truncate px-3 py-2 text-xs text-ink-soft" title={r.locationNo}>{r.locationNo || '—'}</td>
-                                <td className="px-3 py-2 text-right">
-                                    <AnimatedNumber value={r.onHandQty} format={(n) => fmtNumber(Math.round(n))} className="text-ink" />
-                                    <span className="ml-1 text-[10px] text-ink-soft">{r.uom}</span>
-                                </td>
-                                <td className="tabular px-3 py-2 text-right text-ink-soft">{fmtNumber(r.reservedQty)}</td>
                                 <td className="px-3 py-2 text-right">
                                     <AnimatedNumber value={r.availableQty} format={(n) => fmtNumber(Math.round(n))} className="text-ink" />
                                 </td>

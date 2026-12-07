@@ -34,6 +34,8 @@ export interface InventoryItem {
     ownership: string
     owner: string
     ownerName: string
+    salesGroup: string
+    salesManager: string
 
     // Derived
     isNoCost: boolean       // unit cost = 0 OR part ends "-F"

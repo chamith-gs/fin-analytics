@@ -4,7 +4,7 @@ import type { InventoryItem } from '@/types/inventory'
 /**
  * Demo "live feed" — realistic warehouse movements.
  *
- * Every 15–25 s ONE stock line gets a goods receipt or issue, sized to that
+ * Works on AVAILABLE qty. Every 15–25 s ONE stock line gets a goods receipt or issue, sized to that
  * line's scale (a 2,000-unit line moves by 100s, a 250-unit line by 10s,
  * single items never move). Lines are pulled back towards their real quantity,
  * so the dashboard never strays far from the file. The source data is never
@@ -30,7 +30,7 @@ function packSize(qty: number) {
 }
 
 function pickLine(items: InventoryItem[]): number {
-    const candidates = items.map((it, i) => ({ i, w: it.onHandQty >= MIN_QTY_TO_MOVE ? Math.sqrt(it.onHandQty) : 0 }))
+    const candidates = items.map((it, i) => ({ i, w: it.availableQty >= MIN_QTY_TO_MOVE ? Math.sqrt(it.availableQty) : 0 }))
     const total = candidates.reduce((s, c) => s + c.w, 0)
     if (!total) return -1
     let r = Math.random() * total
@@ -45,14 +45,14 @@ export function useLiveItems(items: InventoryItem[], enabled: boolean) {
     const [lastUpdate, setLastUpdate] = useState(() => new Date())
 
     useEffect(() => {
-        qtyRef.current = items.map((i) => i.onHandQty)
+        qtyRef.current = items.map((i) => i.availableQty)
         setLive(items)
         setLastMove(null)
     }, [items])
 
     useEffect(() => {
         if (!enabled) {
-            qtyRef.current = items.map((i) => i.onHandQty)
+            qtyRef.current = items.map((i) => i.availableQty)
             setLive(items)
             return
         }
@@ -63,23 +63,21 @@ export function useLiveItems(items: InventoryItem[], enabled: boolean) {
                 if (i >= 0) {
                     const base = items[i]
                     const cur = qtyRef.current[i]
-                    const pack = packSize(base.onHandQty)
-                    const maxPacks = Math.max(1, Math.floor((base.onHandQty * MAX_STEP_SHARE) / pack))
+                    const pack = packSize(base.availableQty)
+                    const maxPacks = Math.max(1, Math.floor((base.availableQty * MAX_STEP_SHARE) / pack))
                     const qty = pack * (1 + Math.floor(Math.random() * maxPacks))
-                    const ratio = cur / base.onHandQty
+                    const ratio = cur / base.availableQty
                     // lean back towards the real figure
                     const issue = ratio > 1 + BAND / 2 ? true : ratio < 1 - BAND / 2 ? false : Math.random() < 0.55
-                    const next = Math.round(Math.min(base.onHandQty * (1 + BAND),
-                        Math.max(base.onHandQty * (1 - BAND), cur + (issue ? -qty : qty))))
+                    const next = Math.round(Math.min(base.availableQty * (1 + BAND),
+                        Math.max(base.availableQty * (1 - BAND), cur + (issue ? -qty : qty))))
                     const moved = Math.abs(next - cur)
                     if (moved > 0) {
                         qtyRef.current[i] = next
                         const nextItems = items.map((it, j) => {
                             const q = qtyRef.current[j]
-                            if (q === it.onHandQty) return it
-                            const reserved = Math.min(it.reservedQty, q)
-                            return { ...it, onHandQty: q, reservedQty: reserved, availableQty: Math.max(0, q - reserved),
-                                totalInventoryValue: it.totalInventoryValue * (q / it.onHandQty) }
+                            if (q === it.availableQty) return it
+                            return { ...it, availableQty: q, totalInventoryValue: it.totalInventoryValue * (q / it.availableQty) }
                         })
                         setLive(nextItems)
                         const now = new Date()
