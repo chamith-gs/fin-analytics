@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Banknote, ShieldAlert, PackageCheck, FileSpreadsheet, PackageSearch, CalendarClock, Table2, LayoutDashboard } from 'lucide-react'
 import type { InventoryItem } from '@/types/inventory'
-import { availability, byExpiry, byReorder, bySite, computeKpis, expiryAtRisk, managers, partCover, partIndex, reorderIndex, twinCellFor, unitCostABC, type ReorderStatus, type TwinCell } from '@/lib/metrics'
+import { availability, byExpiry, byReorder, bySite, computeKpis, expiryAtRisk, managers, partCover, partIndex, reorderIndex, twinCellFor, unitCostABC, type PartReorder, type ReorderStatus, type TwinCell } from '@/lib/metrics'
 import { fmtCurrency, fmtNumber } from '@/lib/format'
 import { loadInitial, type LoadReport } from '@/lib/excelLoader'
 import { applyFilters, type FilterCtx, type FilterKey, type Filters } from '@/lib/filters'
@@ -65,13 +65,16 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const [search, setSearch] = useState('')
     const [notified, setNotified] = useState<Map<string, Date>>(new Map())
     const [toasts, setToasts] = useState<Toast[]>([])
-    const notify = (line: InventoryItem) => {
-        setNotified((m) => new Map(m).set(lineKey(line), new Date()))
+    const sendNotice = (key: string, manager: string, message: string) => {
+        setNotified((m) => new Map(m).set(key, new Date()))
         const id = Date.now() + Math.random()
-        setToasts((t) => [...t, { id, title: `Notification sent to ${line.salesManager}`,
-            message: `Rescue alert · ${line.partDescription} · Lot ${line.lotBatchNo || '—'} · ${line.site}` }])
+        setToasts((t) => [...t, { id, title: `Notification sent to ${manager}`, message }])
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000)
     }
+    const notify = (line: InventoryItem) =>
+        sendNotice(lineKey(line), line.salesManager, `Rescue alert · ${line.partDescription} · Lot ${line.lotBatchNo || '—'} · ${line.site}`)
+    const notifyReorder = (p: PartReorder) =>
+        sendNotice(`reorder|${p.partNo}`, p.salesManager, `Reorder alert · ${p.description} · order at least ${fmtNumber(p.shortfall)}`)
 
     useEffect(() => {
         loadInitial()
@@ -249,7 +252,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
             {filters.reorder && (
                 <section className="mt-4">
                     <ReorderRows status={filters.reorder as ReorderStatus | 'under'} parts={reorderView} selectedPart={filters.part}
-                        onOpenPart={openPart} onClose={() => removeFilter('reorder')} />
+                        onOpenPart={openPart} onClose={() => removeFilter('reorder')} notified={notified} onNotify={notifyReorder} />
                 </section>
             )}
 

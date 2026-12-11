@@ -7,6 +7,7 @@ import { useTheme } from '@/hooks/useTheme'
 import { ChartCard } from './ChartCard'
 import { daysLeftLabel } from './ShelfLifeBar'
 import { urgencyBadge } from './BatchWatchlist'
+import { NotifyDialog } from './NotifyDialog'
 
 /** Supervisor's palette: green · amber · red · deep red */
 function useTwinColors() {
@@ -206,50 +207,17 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
                 </div>
             </div>
             {pending && (
-                <NotifyDialog line={pending} atRisk={riskValue(pending)}
+                <NotifyDialog manager={pending.salesManager} group={pending.salesGroup} alert="Rescue alert"
+                    details={[
+                        { label: 'Product', value: pending.partDescription },
+                        { label: 'Lot / site', value: `${pending.lotBatchNo || '—'} · ${pending.site}` },
+                        { label: 'Available', value: fmtNumber(Math.round(pending.availableQty)) },
+                        { label: 'Expiry', value: `${fmtDate(pending.expirationDate)} (${daysLeftLabel(pending.daysToExpiry)})` },
+                        { label: 'At risk', value: riskValue(pending) > 0 ? fmtCurrency(riskValue(pending)) : '—', strong: true },
+                    ]}
                     onCancel={() => setPending(null)}
                     onConfirm={() => { onNotify(pending, riskValue(pending)); setPending(null) }} />
             )}
-        </div>
-    )
-}
-
-/** "Do you want to notify this manager?" confirmation. */
-function NotifyDialog({ line, atRisk, onCancel, onConfirm }:
-    { line: InventoryItem; atRisk: number; onCancel: () => void; onConfirm: () => void }) {
-    const manager = line.salesManager
-    return (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-6" onClick={onCancel}>
-            <div role="dialog" aria-modal="true" aria-labelledby="notify-title" onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl animate-[modalIn_0.2s_ease-out]">
-                <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#8E1B1B]/10 text-[#B33434]"><BellRing size={18} /></span>
-                    <div>
-                        <h3 id="notify-title" className="text-base font-semibold text-ink">
-                            {manager ? 'Do you want to notify this manager?' : 'No sales manager on this batch'}
-                        </h3>
-                        <p className="mt-1 text-sm text-ink-soft">
-                            {manager
-                                ? <>Send a Rescue alert to <b className="text-ink">{manager}</b>{line.salesGroup ? ` (${line.salesGroup})` : ''} for this batch.</>
-                                : 'Add the Sales manager in the Excel file to notify someone.'}
-                        </p>
-                    </div>
-                </div>
-                <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-surface-muted px-4 py-3 text-xs">
-                    <dt className="text-ink-soft">Product</dt><dd className="truncate text-right font-medium text-ink">{line.partDescription}</dd>
-                    <dt className="text-ink-soft">Lot / site</dt><dd className="text-right text-ink">{line.lotBatchNo || '—'} · {line.site}</dd>
-                    <dt className="text-ink-soft">Available</dt><dd className="tabular text-right text-ink">{fmtNumber(Math.round(line.availableQty))}</dd>
-                    <dt className="text-ink-soft">Expiry</dt><dd className="text-right text-ink">{fmtDate(line.expirationDate)} ({daysLeftLabel(line.daysToExpiry)})</dd>
-                    <dt className="text-ink-soft">At risk</dt><dd className="tabular text-right font-semibold text-down">{atRisk > 0 ? fmtCurrency(atRisk) : '—'}</dd>
-                </dl>
-                <div className="mt-5 flex justify-end gap-2">
-                    <button onClick={onCancel} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink-soft hover:text-ink">Cancel</button>
-                    <button onClick={onConfirm} disabled={!manager} autoFocus
-                        className="rounded-lg bg-[#8E1B1B] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#7a1616] disabled:opacity-40">
-                        Yes, notify
-                    </button>
-                </div>
-            </div>
         </div>
     )
 }

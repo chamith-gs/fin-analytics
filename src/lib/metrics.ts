@@ -308,6 +308,7 @@ export interface PartReorder {
     partNo: string
     description: string
     salesManager: string
+    salesGroup: string
     available: number
     ams: number
     leadTime: number          // months (blank → 0)
@@ -326,7 +327,7 @@ export function reorderIndex(items: InventoryItem[]): PartReorder[] {
     for (const it of items) {
         let p = map.get(it.partNo)
         if (!p) {
-            p = { partNo: it.partNo, description: it.partDescription, salesManager: it.salesManager, available: 0, ams: 0,
+            p = { partNo: it.partNo, description: it.partDescription, salesManager: it.salesManager, salesGroup: it.salesGroup, available: 0, ams: 0,
                 leadTime: 0, leadTimeBlank: true, safetyStock: 0, reorderLevel: 0, shortfall: 0, monthsCover: null,
                 unitCost: it.unitCost, status: 'no-data' }
             map.set(it.partNo, p)
