@@ -64,6 +64,8 @@ export function DataCheck({ report, source }: { report: LoadReport | null; sourc
                                             <Row k="Date format" v={report.dateOrder === 'MDY' ? 'Month/Day/Year' : 'Day/Month/Year'} />
                                             <Row k="No expiry date" v={fmtNumber(report.noExpiry)} />
                                             <Row k="Unit cost = 0" v={fmtNumber(report.zeroCost)} />
+                                            <Row k="Reorder columns (AMS, Safety Stock)" v={report.reorderColumns ? 'Found' : 'Not found'} />
+                                            <Row k="Blank Lead Time (treated as 0)" v={fmtNumber(report.blankLeadTime ?? 0)} />
                                             <Row k="Σ Available Qty" v={fmtNumber(report.sumAvailable)} strong />
                                             <Row k="Σ Available × Unit Cost (dashboard)" v={fmtCurrency(report.sumComputedValue)} strong />
                                             <Row k="Σ Total Inventory Value (file column)" v={fmtCurrency(report.sumFileValue)} />

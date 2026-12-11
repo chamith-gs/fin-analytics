@@ -3,11 +3,11 @@ import type { ReactNode } from 'react'
 export function ChartCard({ title, subtitle, right, children, className = '' }:
     { title: string; subtitle?: string; right?: ReactNode; children: ReactNode; className?: string }) {
     return (
-        <div className={`card p-5 ${className}`}>
-            <div className="mb-4 flex items-start justify-between gap-3">
-                <div>
-                    <h3 className="text-sm font-semibold text-ink">{title}</h3>
-                    {subtitle && <p className="text-xs text-ink-soft">{subtitle}</p>}
+        <div className={`card px-5 py-4 ${className}`}>
+            <div className="mb-3 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h3 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h3>
+                    {subtitle && <p className="mt-0.5 text-xs text-ink-soft">{subtitle}</p>}
                 </div>
                 {right}
             </div>

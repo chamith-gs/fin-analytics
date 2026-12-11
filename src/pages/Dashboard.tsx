@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Banknote, Boxes, Clock, AlertTriangle, FileSpreadsheet } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Banknote, ShieldAlert, PackageCheck, FileSpreadsheet, PackageSearch, CalendarClock, Table2, LayoutDashboard } from 'lucide-react'
 import type { InventoryItem } from '@/types/inventory'
-import { byExpiry, bySite, byStatus, computeKpis, managers, partIndex, unitCostABC } from '@/lib/metrics'
+import { availability, byExpiry, byReorder, bySite, computeKpis, expiryAtRisk, managers, partCover, partIndex, reorderIndex, twinCellFor, unitCostABC, type ReorderStatus, type TwinCell } from '@/lib/metrics'
 import { fmtCurrency, fmtNumber } from '@/lib/format'
 import { loadInitial, type LoadReport } from '@/lib/excelLoader'
-import { applyFilters, type FilterKey, type Filters } from '@/lib/filters'
+import { applyFilters, type FilterCtx, type FilterKey, type Filters } from '@/lib/filters'
 import { exportLines } from '@/lib/exportExcel'
 import { useLiveItems, type Movement } from '@/hooks/useLiveItems'
 import { useChartColors } from '@/hooks/useTheme'
@@ -19,18 +19,37 @@ import { PartSearch } from '@/components/PartSearch'
 import { PartPanel } from '@/components/PartPanel'
 import { ManagerSelect } from '@/components/ManagerSelect'
 import { CategoryRows } from '@/components/UnitCostABC'
+import { ReorderRows } from '@/components/Reorder'
+import { ExpiryAlerts } from '@/components/ExpiryAlerts'
 import { DataCheck } from '@/components/DataCheck'
+import { TwinLensTile, TwinRows, summarizeTwin } from '@/components/TwinLens'
 
 const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '0%')
+
+/** Twin cell + Expiry-at-Risk lookups for a list of lines (movement is measured on all sites). */
+function twinContext(list: InventoryItem[]) {
+    const cover = partCover(list)
+    const risk = expiryAtRisk(list)
+    const twinOf = (i: InventoryItem): TwinCell | null => twinCellFor(i, cover.get(i.partNo))
+    const riskQty = (i: InventoryItem) => risk.get(i) ?? 0
+    const riskValue = (i: InventoryItem) => (i.availableQty > 0 ? riskQty(i) * (i.totalInventoryValue / i.availableQty) : 0)
+    const extra: Pick<FilterCtx, 'twinOf' | 'riskOf'> = { twinOf, riskOf: (i) => (riskQty(i) > 0 ? 'y' : null) }
+    return { cover, twinOf, riskValue, extra }
+}
 
 const matchesSearch = (i: InventoryItem, q: string) =>
     !q || [i.partNo, i.partDescription, i.lotBatchNo, i.locationNo, i.site].some((v) => v.toLowerCase().includes(q))
 
-function SectionTitle({ children, hint }: { children: string; hint?: string }) {
+function SectionTitle({ children, hint, icon }: { children: string; hint?: string; icon: ReactNode }) {
     return (
-        <div className="mb-3 mt-8 flex items-baseline gap-3">
-            <h2 className="text-base font-semibold text-ink">{children}</h2>
-            {hint && <span className="text-xs text-ink-soft">{hint}</span>}
+        <div className="mb-4 mt-10 flex items-center gap-3">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">{icon}</span>
+            <div>
+                <h2 className="text-base font-semibold tracking-tight text-ink">{children}</h2>
+                {hint && <p className="text-xs text-ink-soft">{hint}</p>}
+            </div>
+            <div className="ml-4 h-px flex-1 bg-line" />
         </div>
     )
 }
@@ -60,7 +79,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const filtered = Object.values(filters).some(Boolean)
 
     // Unit-cost categories (A/B/C) are ranked within the current filters (but not the part / category itself)
-    const abc = useMemo(() => unitCostABC(applyFilters(liveItems, filters, ['abc', 'part'])), [liveItems, filters])
+    const abc = useMemo(() => unitCostABC(applyFilters(liveItems, filters, ['abc', 'reorder', 'part'])), [liveItems, filters])
     const abcMap = useMemo(() => {
         const m = new Map<string, string>()
         abc.forEach((cat) => cat.parts.forEach((p) => m.set(p.partNo, cat.key)))
@@ -69,19 +88,41 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const abcOf = (partNo: string) => abcMap.get(partNo)
     const abcCat = abc.find((cat) => cat.key === filters.abc)
 
+    // Reorder status per part: total available (all sites) vs AMS × Lead Time + Safety Stock
+    const reorderAll = useMemo(() => reorderIndex(liveItems), [liveItems])
+    const reorderMap = useMemo(() => new Map(reorderAll.map((p) => [p.partNo, p.status as string])), [reorderAll])
+    const reorderOf = (partNo: string) => reorderMap.get(partNo)
+
+    // Twin Lens + Expiry-at-Risk
+    const twin = useMemo(() => twinContext(liveItems), [liveItems])
+
     // Each chart ignores its own filter so it keeps showing every slice (selected one highlighted)
-    const view = (skip?: FilterKey) => applyFilters(liveItems, filters, skip, abcOf)
+    const view = (skip?: FilterKey) => applyFilters(liveItems, filters, skip, abcOf, reorderOf, twin.extra)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    const all = useMemo(() => applyFilters(liveItems, filters, undefined, abcOf), [liveItems, filters, abcMap])
+    const all = useMemo(() => applyFilters(liveItems, filters, undefined, abcOf, reorderOf, twin.extra), [liveItems, filters, abcMap, reorderMap, twin])
+    const atRiskValue = useMemo(() => all.reduce((s, i) => s + twin.riskValue(i), 0), [all, twin])
+    const avail = useMemo(() => availability(applyFilters(liveItems, filters, ['twin', 'risk', 'part'], abcOf, reorderOf)), [liveItems, filters, abcMap, reorderMap])
     const kpis = useMemo(() => computeKpis(all), [all])
     const fileKpis = useMemo(() => computeKpis(items), [items])
+
+    // Parts in view (status is still measured on all sites), for the reorder pie / list / KPI
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const reorderView = useMemo(() => {
+        const inView = new Set(applyFilters(liveItems, filters, ['reorder', 'part'], abcOf, reorderOf, twin.extra).map((i) => i.partNo))
+        return reorderAll.filter((p) => inView.has(p.partNo))
+    }, [liveItems, filters, reorderAll, abcMap])
+    const underReorder = reorderView.filter((p) => p.status === 'below-safety' || p.status === 'reorder').length
+
     const sites = useMemo(() => [...new Set(items.map((i) => i.site))].sort(), [items])
     const managerOptions = useMemo(() => managers(items), [items])
-    // part search & ABC respect the manager filter
     const scoped = useMemo(() => applyFilters(liveItems, { manager: filters.manager }), [liveItems, filters.manager])
     const parts = useMemo(() => partIndex(scoped), [scoped])
     const partLines = useMemo(() => (filters.part ? liveItems.filter((i) => i.partNo === filters.part) : []), [liveItems, filters.part])
     const siteColor = (k: string) => c.categorical[Math.max(0, sites.indexOf(k)) % c.categorical.length]
+    const asOf = useMemo(() => {
+        const t = Math.max(0, ...items.map((i) => i.lastActivityDate?.getTime() ?? 0))
+        return t ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(t) : null
+    }, [items])
 
     const openPart = (partNo: string) => {
         setFilters((f) => ({ ...f, part: partNo }))
@@ -93,7 +134,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     }
     const doExport = () => {
         const q = search.trim().toLowerCase()
-        exportLines(applyFilters(items, filters, undefined, abcOf).filter((i) => matchesSearch(i, q)))
+        exportLines(applyFilters(items, filters, undefined, abcOf, reorderOf, twinContext(items).extra).filter((i) => matchesSearch(i, q)))
     }
 
     if (loading) {
@@ -106,22 +147,25 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     }
 
     return (
-        <div className="mx-auto max-w-7xl px-6 pb-12 pt-4">
-            {/* ---- toolbar: search left, manager right ---- */}
-            <header className="mb-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
-                    <span>
-                        <span className="font-semibold text-ink">Inventory Overview</span>
-                        {' · '}{fmtNumber(fileKpis.parts)} parts · {fmtNumber(fileKpis.batches)} batches · {sites.join(', ')}
-                    </span>
-                    <div className="flex items-center gap-2">
+        <div className="mx-auto max-w-[1360px] px-6 pb-10 pt-4">
+            {/* ---- title + toolbar ---- */}
+            <header className="mb-3 space-y-2.5">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h1 className="text-xl font-semibold tracking-tight text-ink">Inventory Overview</h1>
+                        <p className="mt-0.5 text-xs text-ink-soft">
+                            {fmtNumber(fileKpis.parts)} parts · {fmtNumber(fileKpis.batches)} batches · {sites.join(' · ')}
+                            {asOf && <> · last activity {asOf}</>}
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-ink-soft">
                         <span className="flex items-center gap-1.5"><FileSpreadsheet size={13} /> {source}</span>
                         <DataCheck report={report} source={source} />
                     </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="card flex flex-wrap items-center justify-between gap-3 p-2">
                     <PartSearch parts={parts} selected={filters.part} onSelect={setFilter('part')} />
-                    <div className="hidden min-w-0 flex-1 justify-center lg:flex">
+                    <div className="hidden min-w-0 flex-1 justify-center xl:flex">
                         {live && <ActivityLine move={lastMove as Movement | null} />}
                     </div>
                     <ManagerSelect options={managerOptions} value={filters.manager} onChange={setFilter('manager')} />
@@ -134,49 +178,83 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                 )}
             </header>
 
-            {filters.part && <PartPanel lines={partLines} onClose={() => removeFilter('part')} />}
+            {filters.part && (
+                <PartPanel lines={partLines} reorder={reorderAll.find((p) => p.partNo === filters.part)} onClose={() => removeFilter('part')} />
+            )}
 
-            {/* ---- at a glance: 4 cards + 3 pies ---- */}
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {/* ---- at a glance: 4 cards + 6 tiles ---- */}
+            <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <KpiCard label="Available Stock Value" value={kpis.totalValue} format={kpiMoney}
-                    sub={`LKR · ${fmtNumber(kpis.batches)} batches`} icon={<Banknote size={16} />} />
-                <KpiCard label="Available Units" value={kpis.totalAvailable} format={(n) => fmtNumber(Math.round(n))}
-                    sub={`${fmtNumber(kpis.parts)} parts · ${fmtNumber(kpis.lines)} lines`} icon={<Boxes size={16} />} />
-                <KpiCard label="Expiring within 90 days" value={kpis.expiring90Value} format={kpiMoney}
-                    sub={`${fmtNumber(kpis.expiring90Count)} lines · click to view`} icon={<Clock size={16} />} tone="warn"
-                    onClick={() => toggle('expiry')('le90')} active={filters.expiry === 'le90'} />
-                <KpiCard label="Expired Stock" value={kpis.expiredValue} format={kpiMoney}
-                    sub={`${fmtNumber(kpis.expiredCount)} lines · click to view`} icon={<AlertTriangle size={16} />} tone="danger"
-                    onClick={() => toggle('expiry')('expired')} active={filters.expiry === 'expired'} />
+                    sub={`${fmtNumber(Math.round(kpis.totalAvailable))} units · ${fmtNumber(kpis.batches)} batches`}
+                    icon={<Banknote size={17} />} />
+                <KpiCard label="Expiry-at-Risk" value={atRiskValue} format={kpiMoney} tone="danger"
+                    sub={kpis.expiredValue > 0 ? `+ ${fmtCurrency(kpis.expiredValue)} already expired · click to view` : 'Stock that will expire at current sales rate · click to view'}
+                    icon={<ShieldAlert size={17} />}
+                    share={kpis.totalValue ? atRiskValue / kpis.totalValue : 0} shareLabel={`${pct(atRiskValue, kpis.totalValue)} of stock value`}
+                    onClick={() => toggle('risk')('y')} active={filters.risk === 'y'} />
+                <KpiCard label="Availability" value={avail.pct * 100} format={(n) => `${n.toFixed(1)}%`} tone="default"
+                    sub={`${fmtNumber(avail.inStock)} of ${fmtNumber(avail.key)} selling products in stock`}
+                    icon={<PackageCheck size={17} />}
+                    share={avail.pct} shareLabel={avail.outOfStock ? `${fmtNumber(avail.outOfStock)} out of stock` : 'none out of stock'} />
+                <KpiCard label="Parts to Reorder" value={underReorder} format={(n) => fmtNumber(Math.round(n))} tone="info"
+                    sub="Available below AMS × lead time + safety stock" icon={<PackageSearch size={17} />}
+                    share={reorderView.length ? underReorder / reorderView.length : 0} shareLabel={`${pct(underReorder, reorderView.length)} of ${fmtNumber(reorderView.length)} parts`}
+                    onClick={() => toggle('reorder')('under')} active={filters.reorder === 'under'} />
             </section>
 
-            <section className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <DonutCard title="Value by Site" subtitle="Share of available value · click to filter" slices={bySite(view('site'))}
+            <section className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+                <DonutCard title="Value by Site" subtitle="Share of available value" slices={bySite(view('site'))}
                     colorOf={siteColor} selected={filters.site} onSelect={toggle('site')} />
-                <DonutCard title="Stock Status" subtitle="Slow moving = no activity 180+ days" slices={byStatus(view('status'))}
-                    colorOf={(k) => c.status[k]} selected={filters.status} onSelect={toggle('status')} />
-                <DonutCard title="Stock by Time to Expiry" subtitle="Share of available value · click to filter"
+                <TwinLensTile summary={summarizeTwin(view('twin'), twin.twinOf, twin.riskValue)} selected={filters.twin} onSelect={toggle('twin')} />
+                <DonutCard title="Time to Expiry" subtitle="Share of available value"
                     slices={byExpiry(view('expiry'))} colorOf={(k) => c.expiry[k]}
                     selected={filters.expiry !== 'le90' ? filters.expiry : undefined} onSelect={toggle('expiry')} />
-                <DonutCard title="Unit Cost Categories" subtitle="A = top 20% of parts by unit cost · B = next 30% · C = rest · click to list products"
-                    slices={abc.map((cat) => ({ key: cat.key, label: `${cat.label} · ${cat.key === 'A' ? 'top 20%' : cat.key === 'B' ? 'next 30%' : 'rest 50%'}`, value: cat.value, count: cat.parts.length }))}
+                <DonutCard title="Unit Cost Categories" subtitle="A top 20% · B next 30% · C rest — by unit cost"
+                    slices={abc.map((cat) => ({ key: cat.key, label: `${cat.key} · ${cat.key === 'A' ? 'top 20%' : cat.key === 'B' ? 'next 30%' : 'rest 50%'}`, value: cat.value, count: cat.parts.length }))}
                     colorOf={(k) => c.abc[k]} selected={filters.abc} onSelect={toggle('abc')} countLabel="part" />
+                <DonutCard title="Reorder Status" subtitle="Parts by available vs reorder level"
+                    slices={byReorder(reorderView)} colorOf={(k) => c.reorder[k]}
+                    selected={filters.reorder !== 'under' ? filters.reorder : undefined} onSelect={toggle('reorder')}
+                    centerLabel="Parts" valueFormat={(n) => `${fmtNumber(n)} part${n === 1 ? '' : 's'}`} centerFormat={(n) => fmtNumber(Math.round(n))} />
+                <ExpiryAlerts lines={view('risk')} riskValue={twin.riskValue} onOpenPart={openPart}
+                    onViewAll={() => {
+                        setFilter('risk')('y')
+                        setTimeout(() => document.getElementById('detail-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+                    }} />
             </section>
 
+            {filters.twin && (
+                <section className="mt-4">
+                    <TwinRows cellKey={filters.twin as TwinCell} lines={view('twin').filter((i) => twin.twinOf(i) === filters.twin)}
+                        abcOf={abcOf} coverOf={(p) => twin.cover.get(p)} riskValue={twin.riskValue}
+                        onOpenPart={openPart} onClose={() => removeFilter('twin')} />
+                </section>
+            )}
             {abcCat && (
                 <section className="mt-4">
                     <CategoryRows cat={abcCat} selectedPart={filters.part} onOpenPart={openPart} onClose={() => removeFilter('abc')} />
                 </section>
             )}
+            {filters.reorder && (
+                <section className="mt-4">
+                    <ReorderRows status={filters.reorder as ReorderStatus | 'under'} parts={reorderView} selectedPart={filters.part}
+                        onOpenPart={openPart} onClose={() => removeFilter('reorder')} />
+                </section>
+            )}
 
-            <SectionTitle hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Batches</SectionTitle>
+            <SectionTitle icon={<CalendarClock size={16} />} hint="Shelf life measured from receipt date to expiry date">Expiry &amp; Batches</SectionTitle>
             <ExpiryTimeline items={view('month')} selected={filters.month} onSelect={toggle('month')} />
             <section className="mt-4">
                 <BatchWatchlist items={all} onOpenBatch={openBatch} />
             </section>
 
-            <SectionTitle hint="Every line behind the charts above">Stock Line Details</SectionTitle>
+            <SectionTitle icon={<Table2 size={16} />} hint="Every line behind the charts above">Stock Line Details</SectionTitle>
             <DetailTable items={all} search={search} onSearch={setSearch} onExport={doExport} filtered={filtered} />
+
+            <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-[11px] text-ink-soft">
+                <span className="flex items-center gap-1.5"><LayoutDashboard size={12} /> Divasa Inventory Analytics</span>
+                <span>Source: {source}{asOf ? ` · last activity ${asOf}` : ''} · values = available qty × unit cost (LKR) · Fast = ≤ 6 months of stock cover</span>
+            </footer>
         </div>
     )
 }

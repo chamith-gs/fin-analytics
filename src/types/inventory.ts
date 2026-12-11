@@ -36,6 +36,9 @@ export interface InventoryItem {
     ownerName: string
     salesGroup: string
     salesManager: string
+    ams: number                 // average monthly sales (units)
+    leadTime: number | null     // months; null when blank in the file
+    safetyStock: number
 
     // Derived
     isNoCost: boolean       // unit cost = 0 OR part ends "-F"

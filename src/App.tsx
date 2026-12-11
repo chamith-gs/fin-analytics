@@ -38,8 +38,9 @@ function Shell() {
 
     return (
         <div className="min-h-full">
-            <nav className="sticky top-0 z-10 border-b border-line bg-surface/80 backdrop-blur">
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-2.5">
+            <nav className="sticky top-0 z-10 border-b border-line bg-surface/85 backdrop-blur">
+                <div className="h-0.5 bg-gradient-to-r from-[#E4313F] via-[#E4313F]/70 to-transparent" />
+                <div className="mx-auto flex max-w-[1360px] items-center justify-between px-6 py-2.5">
                     <div className="flex items-center gap-3">
                         <img src={theme === 'dark' ? logoDark : logoLight} alt="Divasa" className="h-7 w-auto" />
                         <span className="hidden border-l border-line pl-3 text-xs font-medium text-ink-soft sm:inline">Inventory Analytics</span>

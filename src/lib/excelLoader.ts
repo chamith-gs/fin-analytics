@@ -73,6 +73,9 @@ const COLUMNS = {
     receiptDate: ['Receipt Date', 'Received Date'],
     salesGroup: ['Sales Group'],
     salesManager: ['Sales Manager'],
+    ams: ['AMS', 'Avg Monthly Sales', 'Average Monthly Sales'],
+    leadTime: ['Lead Time', 'Lead Time (Months)'],
+    safetyStock: ['Safety Stock'],
     uom: ['UoM', 'Unit'],
     availabilityControlId: ['Availability Control ID'],
     frozen: ['Frozen'],
@@ -116,6 +119,8 @@ export interface LoadReport {
     badDates: number
     noExpiry: number
     zeroCost: number
+    reorderColumns: boolean    // AMS + Safety Stock present
+    blankLeadTime: number      // rows with an empty Lead Time (treated as 0)
     sites: string[]
     parts: number
     sumAvailable: number
@@ -152,6 +157,7 @@ export function parseInventoryBuffer(buf: ArrayBuffer, file = 'workbook'): { ite
     const report: LoadReport = {
         file, otherFiles: [], sheet, headerRow: header ? header.row + 1 : 0, rowsInSheet: 0, rowsLoaded: 0,
         rowsSkipped: 0, missingRequired: [], dateOrder: 'MDY', badDates: 0, noExpiry: 0, zeroCost: 0,
+        reorderColumns: false, blankLeadTime: 0,
         sites: [], parts: 0, sumAvailable: 0, sumFileValue: 0, sumComputedValue: 0,
     }
     if (!header) {
@@ -160,6 +166,7 @@ export function parseInventoryBuffer(buf: ArrayBuffer, file = 'workbook'): { ite
     }
 
     const { row: hr, index } = header
+    report.reorderColumns = index.ams !== undefined && index.safetyStock !== undefined
     report.missingRequired = REQUIRED.filter((f) => index[f] === undefined).map(LABEL)
     const order = detectDateOrder(grid, hr + 1, [index.expirationDate, index.receiptDate])
     report.dateOrder = order
@@ -184,6 +191,8 @@ export function parseInventoryBuffer(buf: ArrayBuffer, file = 'workbook'): { ite
         const availableQty = toNum(get(row, 'availableQty'))
         const unitCost = toNum(get(row, 'unitCost'))
         if (!unitCost) report.zeroCost++
+        const leadRaw = toStr(get(row, 'leadTime'))
+        if (index.leadTime !== undefined && !leadRaw) report.blankLeadTime++
 
         const raw = {
             site: toStr(get(row, 'site')), partNo, partDescription: toStr(get(row, 'partDescription')),
@@ -197,6 +206,7 @@ export function parseInventoryBuffer(buf: ArrayBuffer, file = 'workbook'): { ite
             conditionCode: '', conditionCodeDescription: '', warehouse: '', bay: '', row: '', tier: '', bin: '',
             uom: toStr(get(row, 'uom')), countVariance: 0, baseCurr: '', ownership: '', owner: '', ownerName: '',
             salesGroup: toStr(get(row, 'salesGroup')), salesManager: toStr(get(row, 'salesManager')),
+            ams: toNum(get(row, 'ams')), leadTime: leadRaw ? toNum(leadRaw) : null, safetyStock: toNum(get(row, 'safetyStock')),
         }
         const item = decorateItem(raw)
         items.push(item)

@@ -5,9 +5,11 @@ import { useChartColors } from '@/hooks/useTheme'
 import { AnimatedNumber } from './AnimatedNumber'
 import { ShelfLifeBar, daysLeftLabel } from './ShelfLifeBar'
 import { urgencyBadge } from './BatchWatchlist'
+import { ReorderSummary } from './Reorder'
+import type { PartReorder } from '@/lib/metrics'
 
 /** Breakdown of one part: every batch, at every site, with expiry. */
-export function PartPanel({ lines, onClose }: { lines: InventoryItem[]; onClose: () => void }) {
+export function PartPanel({ lines, reorder, onClose }: { lines: InventoryItem[]; reorder?: PartReorder; onClose: () => void }) {
     const c = useChartColors()
     if (!lines.length) return null
     const head = lines[0]
@@ -41,6 +43,8 @@ export function PartPanel({ lines, onClose }: { lines: InventoryItem[]; onClose:
                     </button>
                 </div>
             </div>
+
+            {reorder && <div className="border-b border-line px-5 py-3"><ReorderSummary p={reorder} /></div>}
 
             <div className="flex flex-wrap gap-2 px-5 pt-4">
                 {bySite.map((s) => (
