@@ -23,7 +23,7 @@ export function ExpiryAlerts({ lines, riskValue, onOpenPart, onViewAll }: {
 
     return (
         <ChartCard title="Expiry Alerts"
-            subtitle={atRisk.length ? `${atRisk.length} batches won't sell in time · ${fmtCurrency(total)} at risk` : 'No batches at risk of expiry'}
+            subtitle={atRisk.length ? `${atRisk.length} batch${atRisk.length === 1 ? '' : 'es'} won't sell in time · ${fmtCurrency(total)} at risk` : 'No batches at risk of expiry'}
             right={atRisk.length > 0 ? (
                 <button onClick={onViewAll} className="flex items-center gap-1 text-xs font-medium text-accent hover:underline">
                     View all <ArrowRight size={12} />

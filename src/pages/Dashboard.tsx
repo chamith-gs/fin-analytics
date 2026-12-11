@@ -22,7 +22,8 @@ import { CategoryRows } from '@/components/UnitCostABC'
 import { ReorderRows } from '@/components/Reorder'
 import { ExpiryAlerts } from '@/components/ExpiryAlerts'
 import { DataCheck } from '@/components/DataCheck'
-import { TwinLensTile, TwinRows, summarizeTwin } from '@/components/TwinLens'
+import { TwinLensTile, TwinRows, summarizeTwin, lineKey } from '@/components/TwinLens'
+import { Toasts, type Toast } from '@/components/Toasts'
 
 const kpiMoney = (n: number) => (Math.round(n) === 0 ? 'LKR 0' : fmtCurrency(n))
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '0%')
@@ -62,6 +63,15 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
     const [loading, setLoading] = useState(true)
     const [filters, setFilters] = useState<Filters>({})
     const [search, setSearch] = useState('')
+    const [notified, setNotified] = useState<Map<string, Date>>(new Map())
+    const [toasts, setToasts] = useState<Toast[]>([])
+    const notify = (line: InventoryItem) => {
+        setNotified((m) => new Map(m).set(lineKey(line), new Date()))
+        const id = Date.now() + Math.random()
+        setToasts((t) => [...t, { id, title: `Notification sent to ${line.salesManager}`,
+            message: `Rescue alert · ${line.partDescription} · Lot ${line.lotBatchNo || '—'} · ${line.site}` }])
+        setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000)
+    }
 
     useEffect(() => {
         loadInitial()
@@ -148,6 +158,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
 
     return (
         <div className="mx-auto max-w-[1360px] px-6 pb-10 pt-4">
+            <Toasts toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
             {/* ---- title + toolbar ---- */}
             <header className="mb-3 space-y-2.5">
                 <div className="flex flex-wrap items-end justify-between gap-3">
@@ -227,7 +238,7 @@ export default function Dashboard({ live, onTick }: { live: boolean; onTick: (d:
                 <section className="mt-4">
                     <TwinRows cellKey={filters.twin as TwinCell} lines={view('twin').filter((i) => twin.twinOf(i) === filters.twin)}
                         abcOf={abcOf} coverOf={(p) => twin.cover.get(p)} riskValue={twin.riskValue}
-                        onOpenPart={openPart} onClose={() => removeFilter('twin')} />
+                        onOpenPart={openPart} onClose={() => removeFilter('twin')} notified={notified} onNotify={notify} />
                 </section>
             )}
             {abcCat && (

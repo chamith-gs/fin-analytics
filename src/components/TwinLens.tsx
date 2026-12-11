@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { BellRing, Search, X } from 'lucide-react'
 import type { InventoryItem } from '@/types/inventory'
 import { TWIN_CELLS, type TwinCell } from '@/lib/metrics'
 import { fmtCompact, fmtCurrency, fmtDate, fmtNumber } from '@/lib/format'
@@ -91,7 +91,13 @@ const classBadge: Record<string, string> = {
 }
 
 /** Batches in one Twin cell — Class A first, then by value. */
-export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart, onClose }: {
+export const lineKey = (l: InventoryItem) => `${l.partNo}|${l.lotBatchNo}|${l.site}|${l.locationNo}`
+
+const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+
+export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart, onClose, notified, onNotify }: {
+    notified: Map<string, Date>
+    onNotify: (line: InventoryItem, atRisk: number) => void
     cellKey: TwinCell
     lines: InventoryItem[]
     abcOf: (partNo: string) => string | undefined
@@ -103,6 +109,8 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
     const col = useTwinColors()[cellKey]
     const meta = TWIN_CELLS.find((c) => c.key === cellKey)!
     const [q, setQ] = useState('')
+    const [pending, setPending] = useState<InventoryItem | null>(null)
+    const canNotify = cellKey === '4'   // Rescue
     const rows = useMemo(() => {
         const s = q.trim().toLowerCase()
         const rank = (p: string) => ({ A: 0, B: 1, C: 2 } as Record<string, number>)[abcOf(p) ?? ''] ?? 3
@@ -112,7 +120,10 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
     }, [lines, q, abcOf])
     const value = rows.reduce((s, l) => s + l.totalInventoryValue, 0)
     const risk = rows.reduce((s, l) => s + riskValue(l), 0)
-    const cols = 'grid-cols-[minmax(0,2.4fr)_70px_56px_90px_80px_minmax(0,1.1fr)_110px_120px]'
+    const cols = canNotify
+        ? 'grid-cols-[28px_minmax(0,2.4fr)_70px_56px_90px_80px_minmax(0,1.1fr)_110px_120px]'
+        : 'grid-cols-[minmax(0,2.4fr)_70px_56px_90px_80px_minmax(0,1.1fr)_110px_120px]'
+    const sentCount = canNotify ? rows.filter((l) => notified.has(lineKey(l))).length : 0
 
     return (
         <div className="card overflow-hidden" style={{ borderColor: col.border }}>
@@ -125,8 +136,13 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
                         </h3>
                         <p className="text-xs text-ink">{meta.action}</p>
                         <p className="mt-0.5 text-xs text-ink-soft">
-                            {fmtNumber(rows.length)} lines · {fmtCurrency(value)} available{risk > 0 ? ` · ${fmtCurrency(risk)} at risk of expiry` : ''} · Class A first
+                            {fmtNumber(rows.length)} line{rows.length === 1 ? '' : 's'} · {fmtCurrency(value)} available{risk > 0 ? ` · ${fmtCurrency(risk)} at risk of expiry` : ''} · Class A first
                         </p>
+                        {canNotify && (
+                            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium" style={{ color: col.ink }}>
+                                <BellRing size={12} /> Tick a batch to notify its sales manager{sentCount ? ` · ${sentCount} notified` : ''}
+                            </p>
+                        )}
                     </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -141,6 +157,7 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
             <div className="overflow-x-auto">
                 <div className="min-w-[980px]">
                     <div className={`grid ${cols} gap-3 border-b border-line px-5 py-2 text-[11px] uppercase tracking-wide text-ink-soft`}>
+                        {canNotify && <span title="Notify manager"><BellRing size={12} /></span>}
                         <span>Product / batch</span><span>Site</span><span>Class</span>
                         <span className="text-right">Available</span><span className="text-right">Cover</span>
                         <span>Expiry</span><span className="text-right">At risk</span><span className="text-right">Value</span>
@@ -150,11 +167,25 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
                             const cls = abcOf(l.partNo)
                             const cover = coverOf(l.partNo)
                             const r = riskValue(l)
+                            const sentAt = canNotify ? notified.get(lineKey(l)) : undefined
                             return (
-                                <button key={`${l.partNo}|${l.lotBatchNo}|${l.site}|${i}`} onClick={() => onOpenPart(l.partNo)}
-                                    className={`grid w-full ${cols} items-center gap-3 border-b border-line/60 px-5 py-2 text-left text-sm transition hover:bg-surface-muted/60`}>
+                                <div key={`${l.partNo}|${l.lotBatchNo}|${l.site}|${i}`} role="button" tabIndex={0}
+                                    onClick={() => onOpenPart(l.partNo)} onKeyDown={(e) => e.key === 'Enter' && onOpenPart(l.partNo)}
+                                    className={`grid w-full cursor-pointer ${cols} items-center gap-3 border-b border-line/60 px-5 py-2 text-left text-sm transition hover:bg-surface-muted/60 ${sentAt ? 'bg-up/5' : ''}`}>
+                                    {canNotify && (
+                                        <span onClick={(e) => e.stopPropagation()} className="flex items-center">
+                                            <input type="checkbox" aria-label={`Notify ${l.salesManager || 'manager'} about lot ${l.lotBatchNo}`}
+                                                checked={!!sentAt || pending === l} disabled={!!sentAt}
+                                                title={sentAt ? `Notified ${l.salesManager} at ${timeFmt.format(sentAt)}` : `Notify ${l.salesManager || 'manager'}`}
+                                                onChange={(e) => e.target.checked && setPending(l)}
+                                                className="h-4 w-4 cursor-pointer rounded border-line accent-[#8E1B1B] disabled:cursor-default" />
+                                        </span>
+                                    )}
                                     <span className="min-w-0">
-                                        <span className="block truncate font-medium text-ink" title={l.partDescription}>{l.partDescription || '—'}</span>
+                                        <span className="flex items-center gap-2">
+                                            <span className="truncate font-medium text-ink" title={l.partDescription}>{l.partDescription || '—'}</span>
+                                            {sentAt && <span className="shrink-0 rounded bg-up/10 px-1.5 text-[10px] font-semibold text-up">Notified {timeFmt.format(sentAt)}</span>}
+                                        </span>
                                         <span className="block truncate text-[11px] text-ink-soft"><span className="font-mono">{l.partNo}</span> · Lot {l.lotBatchNo || '—'}</span>
                                     </span>
                                     <span className="text-xs text-ink-soft">{l.site}</span>
@@ -167,11 +198,56 @@ export function TwinRows({ cellKey, lines, abcOf, coverOf, riskValue, onOpenPart
                                     </span>
                                     <span className={`tabular text-right ${r > 0 ? 'font-medium text-down' : 'text-ink-soft'}`}>{r > 0 ? fmtCurrency(r) : '—'}</span>
                                     <span className="tabular text-right font-medium text-ink">{fmtCurrency(l.totalInventoryValue)}</span>
-                                </button>
+                                </div>
                             )
                         })}
                         {!rows.length && <div className="px-5 py-6 text-center text-xs text-ink-soft">No batches in this cell.</div>}
                     </div>
+                </div>
+            </div>
+            {pending && (
+                <NotifyDialog line={pending} atRisk={riskValue(pending)}
+                    onCancel={() => setPending(null)}
+                    onConfirm={() => { onNotify(pending, riskValue(pending)); setPending(null) }} />
+            )}
+        </div>
+    )
+}
+
+/** "Do you want to notify this manager?" confirmation. */
+function NotifyDialog({ line, atRisk, onCancel, onConfirm }:
+    { line: InventoryItem; atRisk: number; onCancel: () => void; onConfirm: () => void }) {
+    const manager = line.salesManager
+    return (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-6" onClick={onCancel}>
+            <div role="dialog" aria-modal="true" aria-labelledby="notify-title" onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl animate-[modalIn_0.2s_ease-out]">
+                <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#8E1B1B]/10 text-[#B33434]"><BellRing size={18} /></span>
+                    <div>
+                        <h3 id="notify-title" className="text-base font-semibold text-ink">
+                            {manager ? 'Do you want to notify this manager?' : 'No sales manager on this batch'}
+                        </h3>
+                        <p className="mt-1 text-sm text-ink-soft">
+                            {manager
+                                ? <>Send a Rescue alert to <b className="text-ink">{manager}</b>{line.salesGroup ? ` (${line.salesGroup})` : ''} for this batch.</>
+                                : 'Add the Sales manager in the Excel file to notify someone.'}
+                        </p>
+                    </div>
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-surface-muted px-4 py-3 text-xs">
+                    <dt className="text-ink-soft">Product</dt><dd className="truncate text-right font-medium text-ink">{line.partDescription}</dd>
+                    <dt className="text-ink-soft">Lot / site</dt><dd className="text-right text-ink">{line.lotBatchNo || '—'} · {line.site}</dd>
+                    <dt className="text-ink-soft">Available</dt><dd className="tabular text-right text-ink">{fmtNumber(Math.round(line.availableQty))}</dd>
+                    <dt className="text-ink-soft">Expiry</dt><dd className="text-right text-ink">{fmtDate(line.expirationDate)} ({daysLeftLabel(line.daysToExpiry)})</dd>
+                    <dt className="text-ink-soft">At risk</dt><dd className="tabular text-right font-semibold text-down">{atRisk > 0 ? fmtCurrency(atRisk) : '—'}</dd>
+                </dl>
+                <div className="mt-5 flex justify-end gap-2">
+                    <button onClick={onCancel} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink-soft hover:text-ink">Cancel</button>
+                    <button onClick={onConfirm} disabled={!manager} autoFocus
+                        className="rounded-lg bg-[#8E1B1B] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#7a1616] disabled:opacity-40">
+                        Yes, notify
+                    </button>
                 </div>
             </div>
         </div>
